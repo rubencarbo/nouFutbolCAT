@@ -1,0 +1,1912 @@
+<!DOCTYPE html>
+<html lang="ca" data-theme="esmeralda" data-mode="day">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#E9F3EC" />
+<title>nouFutbolCAT — Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="./estilos.css" />
+<style>
+  /*
+    Zona d'administració, protegida amb Firebase Auth (veure admin-login.html).
+    El body comença ocult: el script de comprovació de sessió, més avall, el
+    mostra si hi ha un usuari autenticat o redirigeix al login si no.
+  */
+  html, body { height: auto; min-height: 100%; overflow: auto; }
+  body { background: var(--bg); visibility: hidden; }
+
+  .admin-bar {
+    position: sticky; top: 0; z-index: 50; display: flex; align-items: center; justify-content: space-between;
+    height: 56px; padding: 0 18px; background: var(--bg-elevated); border-bottom: 1px solid var(--border);
+  }
+  .admin-wordmark { display: flex; align-items: center; gap: 2px; font: 800 17px Inter, sans-serif; color: var(--text); }
+  .admin-wordmark span.tag { font: 700 10px Inter, sans-serif; color: var(--accent); letter-spacing: .08em; text-transform: uppercase; margin-left: 8px; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .pending-escudo-badge {
+    margin-left: 12px; font: 700 11px Inter, sans-serif; color: #C6903F; letter-spacing: .02em;
+    padding: 5px 10px; border-radius: 999px; background: color-mix(in srgb, #C6903F 16%, transparent);
+    border: 1px solid color-mix(in srgb, #C6903F 35%, transparent); cursor: pointer; white-space: nowrap;
+  }
+  /* Llamativo a propósito: mensajes nuevos de usuarios reales piden más
+     atención que los escudos pendientes, así que va en rojo y con un pulso
+     sutil en vez del estilo ámbar tranquilo del badge de arriba. */
+  .pending-messages-badge {
+    margin-left: 12px; display: inline-flex; align-items: center; gap: 6px;
+    font: 700 11px Inter, sans-serif; color: #fff; letter-spacing: .02em;
+    padding: 5px 10px 5px 8px; border-radius: 999px; background: #E5484D; border: none; cursor: pointer; white-space: nowrap;
+    animation: pending-messages-pulse 1.8s ease-in-out infinite;
+  }
+  .pending-messages-badge .dot { width: 7px; height: 7px; border-radius: 50%; background: #fff; flex-shrink: 0; }
+  @keyframes pending-messages-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(229,72,77,.55); }
+    50% { box-shadow: 0 0 0 6px rgba(229,72,77,0); }
+  }
+  .messages-list { display: flex; flex-direction: column; gap: 8px; max-height: 56vh; overflow-y: auto; margin-top: 4px; }
+  .message-row { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; background: var(--bg-input); border: 1px solid transparent; cursor: pointer; }
+  .message-row.unread { border-color: color-mix(in srgb, #E5484D 40%, transparent); background: color-mix(in srgb, #E5484D 8%, var(--bg-input)); }
+  .message-row-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .message-row-who { font: 700 12.5px Inter, sans-serif; color: var(--text); }
+  .message-row-who .email { font: 500 11px Inter, sans-serif; color: var(--muted3); margin-left: 6px; }
+  .message-row-date { font: 500 10.5px Inter, sans-serif; color: var(--muted3); white-space: nowrap; flex-shrink: 0; }
+  .message-row-text { font: 400 13px Inter, sans-serif; color: var(--text2); line-height: 1.5; white-space: pre-wrap; }
+  .message-row-unread-tag { font: 700 9.5px Inter, sans-serif; color: #E5484D; text-transform: uppercase; letter-spacing: .04em; }
+  .conversation-count { font: 600 10.5px Inter, sans-serif; color: var(--muted3); margin-top: 2px; }
+  .conversation-thread { display: flex; flex-direction: column; gap: 6px; padding: 4px 14px 10px 30px; }
+  .conversation-msg { padding: 8px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); }
+  .conversation-msg-date { font: 600 10px Inter, sans-serif; color: var(--muted3); margin-bottom: 3px; }
+  .conversation-msg-text { font: 400 12.5px Inter, sans-serif; color: var(--text2); line-height: 1.5; white-space: pre-wrap; }
+  .admin-bar a.logout { font: 600 12.5px Inter, sans-serif; color: var(--muted2); text-decoration: none; cursor: pointer; }
+  .admin-bar a.logout:hover { color: var(--text); }
+
+  .admin-wrap { max-width: 1180px; margin: 0 auto; padding: 26px 18px 80px; }
+  .admin-head { margin-bottom: 22px; }
+  .admin-head h1 { font: 800 24px Inter, sans-serif; color: var(--text); letter-spacing: -.3px; margin-bottom: 5px; }
+  .admin-head p { font: 400 13px Inter, sans-serif; color: var(--muted2); max-width: 60ch; line-height: 1.5; }
+
+  /* —— secciones plegables: cada bloque del panel arranca cerrado —— */
+  .admin-section { border-top: 1px solid var(--border); margin-top: 18px; padding-top: 18px; }
+  .admin-section:first-child { border-top: none; margin-top: 0; padding-top: 0; }
+  .admin-section-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; cursor: pointer; padding: 4px 0; }
+  .admin-section-head h1 { margin-bottom: 0; font: 700 15px Inter, sans-serif; color: var(--text); letter-spacing: -.1px; }
+  .admin-section-head-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .admin-section-count {
+    flex-shrink: 0; font: 700 11px Inter, sans-serif; color: #C6903F; padding: 3px 9px; border-radius: 999px;
+    background: color-mix(in srgb, #C6903F 16%, transparent);
+  }
+  .admin-section-chev { flex-shrink: 0; color: var(--muted2); transition: transform .2s ease; }
+  .admin-section-chev.open { transform: rotate(180deg); }
+  .admin-section-body { padding-top: 16px; }
+
+  .admin-btn {
+    padding: 9px 14px; border-radius: 10px; border: 1px solid var(--border-strong); cursor: pointer;
+    font: 700 12px Inter, sans-serif; background: var(--bg-input); color: var(--text2);
+  }
+  .admin-btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+  .admin-btn:active { transform: scale(.97); }
+
+  /* —— visor d'estadístiques —— */
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 22px; }
+  .stat-card { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+  .stat-card .v { font: 800 26px Inter, sans-serif; color: var(--text); letter-spacing: -.5px; }
+  .stat-card .l { font: 600 11.5px Inter, sans-serif; color: var(--muted3); margin-top: 4px; display: block; }
+  .stat-card--click { cursor: pointer; transition: border-color .15s ease, transform .1s ease; }
+  .stat-card--click:hover { border-color: var(--accent); }
+  .stat-card--click:active { transform: scale(.98); }
+
+  /* —— modal top usuaris —— */
+  .top-users-list { display: flex; flex-direction: column; gap: 8px; max-height: 56vh; overflow-y: auto; margin-top: 4px; }
+  .top-user-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--bg-input); }
+  .top-user-rank { font: 800 12px Inter, sans-serif; color: var(--muted3); width: 18px; flex-shrink: 0; }
+  .top-user-info { flex: 1; min-width: 0; }
+  .top-user-info .name { font: 700 13px Inter, sans-serif; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top-user-info .sub { font: 500 11px Inter, sans-serif; color: var(--muted3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .top-user-visits { font: 800 15px Inter, sans-serif; color: var(--accent); flex-shrink: 0; text-align: right; }
+  .top-user-visits .l { display: block; font: 600 9.5px Inter, sans-serif; color: var(--muted3); text-transform: uppercase; letter-spacing: .04em; }
+  .stat-bars { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 14px; padding: 6px 16px; }
+  .stat-bar-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+  .stat-bars .stat-bar-row:first-child { border-top: none; }
+  .stat-bar-row .d { font: 600 12px Inter, sans-serif; color: var(--muted2); width: 78px; flex-shrink: 0; }
+  .stat-bar-row .track { flex: 1; height: 8px; border-radius: 999px; background: var(--bg-input); overflow: hidden; }
+  .stat-bar-row .fill { height: 100%; border-radius: 999px; background: var(--accent); }
+  .stat-bar-row .n { font: 700 12.5px Inter, sans-serif; color: var(--text2); width: 30px; text-align: right; flex-shrink: 0; }
+  .stat-empty { font: 500 13px Inter, sans-serif; color: var(--muted3); padding: 20px 0; text-align: center; }
+
+  /* —— fidelització: catàleg de logros —— */
+  .milestone-list { display: flex; flex-direction: column; gap: 8px; max-width: 460px; }
+  .milestone-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--bg-elevated); border: 1px solid var(--border); }
+  .milestone-row.disabled { opacity: .5; }
+  .milestone-icon { font-size: 20px; flex-shrink: 0; width: 26px; text-align: center; }
+  .milestone-info { flex: 1; min-width: 0; }
+  .milestone-info .name { font: 700 13px Inter, sans-serif; color: var(--text); }
+  .milestone-info .sub { font: 500 11px Inter, sans-serif; color: var(--muted3); margin-top: 2px; }
+
+  /* —— escuts pendents —— */
+  .pending-escudo-list { display: flex; flex-direction: column; gap: 8px; max-width: 520px; }
+  .pending-escudo-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 14px; border-radius: 14px; background: var(--bg-elevated); border: 1px solid var(--border);
+  }
+  .pending-escudo-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .pending-escudo-name { font: 700 13px Inter, sans-serif; color: var(--text); }
+  .pending-escudo-leagues { font: 500 11px Inter, sans-serif; color: var(--muted3); }
+  .pending-escudo-assign {
+    padding: 12px 14px; margin-top: -2px; border-radius: 0 0 14px 14px;
+    background: var(--bg-elevated); border: 1px solid var(--border); border-top: none;
+  }
+  .pending-escudo-help-links { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .pending-escudo-url-row { display: flex; align-items: center; gap: 10px; }
+  .pending-escudo-preview {
+    width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0; overflow: hidden;
+    background: #fff; border: 1px solid var(--border-strong);
+    display: flex; align-items: center; justify-content: center; color: var(--muted3); font: 700 13px Inter, sans-serif;
+  }
+  .pending-escudo-preview img { width: 100%; height: 100%; object-fit: contain; }
+  .pending-escudo-url-input {
+    flex: 1; height: 42px; padding: 0 12px; border-radius: 12px; background: var(--bg-input); border: 1px solid var(--border);
+    color: var(--text); font: 500 13px Inter, sans-serif;
+  }
+
+  .toast {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(20px); opacity: 0; pointer-events: none;
+    background: var(--text); color: var(--bg); font: 700 12.5px Inter, sans-serif; padding: 10px 18px; border-radius: 999px;
+    transition: opacity .18s ease, transform .18s ease; z-index: 100; box-shadow: 0 10px 30px rgba(0,0,0,.4);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* —— llançador de l'editor de temes —— */
+  .te-launch-card {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px;
+  }
+  .te-launch-card .txt strong { display: block; font: 700 14px Inter, sans-serif; color: var(--text); margin-bottom: 3px; }
+  .te-launch-card .txt span { font: 400 12.5px Inter, sans-serif; color: var(--muted2); }
+
+  /* —— editor de temes: pantalla completa —— */
+  .theme-editor-overlay { position: fixed; inset: 0; z-index: 300; background: var(--bg); overflow-y: auto; display: flex; flex-direction: column; }
+  .te-topbar {
+    position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    padding: 14px 18px; background: var(--bg-elevated); border-bottom: 1px solid var(--border);
+  }
+  .te-back { background: none; border: none; cursor: pointer; font: 700 13px Inter, sans-serif; color: var(--text2); flex-shrink: 0; padding: 6px 2px; }
+  .te-theme-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .te-chip {
+    display: flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 999px; cursor: pointer;
+    background: var(--bg-input); border: 1.5px solid var(--border); font: 600 11.5px Inter, sans-serif; color: var(--muted2);
+  }
+  .te-chip .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; border: 1px solid rgba(255,255,255,.25); }
+  .te-chip.active { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 14%, var(--bg-input)); }
+  .te-mode-seg { display: flex; gap: 3px; padding: 3px; border-radius: var(--r-control); background: var(--bg-input); }
+  .te-mode-seg button { padding: 7px 12px; border-radius: 8px; font: 600 11.5px Inter, sans-serif; color: var(--muted2); cursor: pointer; }
+  .te-mode-seg button.active { background: color-mix(in srgb, var(--accent) 22%, var(--bg-elevated)); color: var(--accent); }
+  .te-topbar .admin-btn { margin-left: auto; }
+  .te-hint { text-align: center; font: 600 12px Inter, sans-serif; color: var(--muted2); padding: 16px 18px 0; }
+  .te-stage { flex: 1; display: flex; align-items: flex-start; justify-content: center; padding: 18px 18px 60px; }
+
+  .te-editable { cursor: pointer; outline: 2px dashed transparent; outline-offset: -2px; transition: outline-color .12s ease; border-radius: 4px; }
+  .te-editable:hover { outline-color: color-mix(in srgb, var(--accent) 70%, white); }
+
+  .te-color-modal { max-width: 340px; }
+  .te-swatch-preview {
+    width: 100%; height: 60px; border-radius: 14px; border: 1px solid var(--border); overflow: hidden; margin: 2px 0 16px;
+    background-image: repeating-conic-gradient(#99999980 0% 25%, transparent 0% 50%); background-size: 14px 14px;
+  }
+  .te-swatch-fill { width: 100%; height: 100%; }
+
+  /* —— Selector de color propi (quadrat saturació/valor + tira de to) ——
+     Substitueix el <input type="color"> del sistema operatiu perquè tot
+     l'ajustament de color passi pel mateix modal, sense sortir de l'app. */
+  .te-sv-square {
+    position: relative; width: 100%; height: 150px; border-radius: 12px; margin-bottom: 12px;
+    border: 1px solid var(--border); cursor: crosshair; touch-action: none; overflow: hidden;
+  }
+  .te-sv-square .layer { position: absolute; inset: 0; }
+  .te-sv-thumb {
+    position: absolute; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid #fff;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 1px 4px rgba(0,0,0,.4); transform: translate(-50%, -50%); pointer-events: none;
+  }
+  .te-hue-strip {
+    position: relative; width: 100%; height: 18px; border-radius: 9px; margin-bottom: 16px; cursor: pointer; touch-action: none;
+    background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+    border: 1px solid var(--border);
+  }
+  .te-hue-thumb {
+    position: absolute; top: 50%; width: 20px; height: 20px; border-radius: 50%; border: 2.5px solid #fff;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 1px 4px rgba(0,0,0,.4); transform: translate(-50%, -50%); pointer-events: none;
+  }
+  .te-color-row { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
+  .te-hex-swatch {
+    width: 52px; height: 52px; border-radius: 12px; flex-shrink: 0; border: 1.5px solid var(--border-strong);
+    background-image: repeating-conic-gradient(#99999980 0% 25%, transparent 0% 50%); background-size: 10px 10px; overflow: hidden;
+  }
+  .te-hex-swatch > div { width: 100%; height: 100%; }
+  .te-hex-input {
+    flex: 1; height: 52px; border-radius: 12px; background: var(--bg-input); border: 1px solid var(--border);
+    padding: 0 14px; font: 600 13px 'IBM Plex Mono', monospace; color: var(--text); text-transform: uppercase; min-width: 0;
+  }
+  .te-presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .te-preset-swatch {
+    width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--border-strong); cursor: pointer; padding: 0; flex-shrink: 0;
+    transition: transform .1s ease;
+  }
+  .te-preset-swatch:hover { transform: scale(1.12); }
+</style>
+</head>
+<body>
+  <div id="admin-app">
+    <div class="admin-bar">
+      <div class="admin-wordmark">
+        nouFutbolCAT<span class="tag">Admin</span>
+        <button type="button" v-if="unreadMessagesCount" class="pending-messages-badge" @click="scrollToMessages">
+          <span class="dot"></span>{{ unreadMessagesCount }} {{ unreadMessagesCount === 1 ? 'missatge nou' : 'missatges nous' }}
+        </button>
+        <button type="button" v-if="escudoSearchFeatureEnabled && pendingEscudos.length" class="pending-escudo-badge" @click="scrollToPendingEscudos">
+          ⚠️ {{ pendingEscudos.length }} {{ pendingEscudos.length === 1 ? 'escut pendent' : 'escuts pendents' }}
+        </button>
+      </div>
+      <div style="display:flex;align-items:center;gap:14px">
+        <button type="button" class="daynight-toggle" @click="toggleUiMode" aria-label="Canvia d'aparença">
+          <svg v-if="uiMode === 'day'" width="15" height="15" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="3.2" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.6v1.6M8 12.8v1.6M14.4 8h-1.6M3.2 8H1.6M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1M12.5 12.5l-1.1-1.1M4.6 4.6 3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <svg v-else width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M13.6 9.9A5.8 5.8 0 1 1 6.1 2.4a5 5 0 0 0 7.5 7.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        </button>
+        <a class="logout" href="./admin-login.html" @click.prevent="onLogout">Tancar sessió</a>
+      </div>
+    </div>
+
+    <div class="admin-wrap">
+      <!-- ============ MISSATGES D'USUARIS ============ -->
+      <div class="admin-section" id="messages-section">
+        <div class="admin-section-head" @click="toggleSection('messages')">
+          <div class="admin-section-head-left">
+            <h1>Missatges d'usuaris</h1>
+            <span class="admin-section-count" v-if="unreadMessagesCount">{{ unreadMessagesCount }}</span>
+          </div>
+          <svg class="admin-section-chev" :class="{ open: sectionsOpen.messages }" width="16" height="16" viewBox="0 0 14 14" fill="none"><path d="M3.5 5.5 7 9l3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div class="admin-section-body" v-if="sectionsOpen.messages">
+          <p class="stat-empty" v-if="messagesLoading">Carregant…</p>
+          <div v-else-if="messagesLoadError" class="stat-empty">
+            No s'han pogut carregar els missatges<span v-if="messagesLoadErrorMessage">: {{ messagesLoadErrorMessage }}</span>.
+            <br />Comprova que has desplegat la regla de seguretat de <code>messages/</code> a Firestore.
+          </div>
+          <p class="stat-empty" v-else-if="!messages.length">Encara no hi ha cap missatge d'usuaris.</p>
+          <div class="messages-list" v-else>
+            <div class="conversation-group" v-for="c in conversations" :key="c.key">
+              <div class="message-row" :class="{ unread: c.unreadCount }" @click="toggleConversation(c)">
+                <div class="message-row-head">
+                  <div class="message-row-who">
+                    {{ c.userName || 'Usuari anònim' }}<span class="email" v-if="c.userEmail">{{ c.userEmail }}</span>
+                    <span class="message-row-unread-tag" v-if="c.unreadCount"> · {{ c.unreadCount }} {{ c.unreadCount === 1 ? 'nou' : 'nous' }}</span>
+                  </div>
+                  <div class="message-row-date">{{ messageDate(c.items[c.items.length - 1]) }}</div>
+                </div>
+                <div class="message-row-text">{{ c.items[c.items.length - 1].text }}</div>
+                <div class="conversation-count" v-if="c.items.length > 1">{{ c.items.length }} missatges</div>
+              </div>
+              <div class="conversation-thread" v-if="openConversationKey === c.key">
+                <div class="conversation-msg" v-for="m in c.items" :key="m.id">
+                  <div class="conversation-msg-date">{{ messageDate(m) }}</div>
+                  <div class="conversation-msg-text">{{ m.text }}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ VISOR D'ESTADÍSTIQUES ============ -->
+      <div class="admin-section">
+        <div class="admin-section-head" @click="toggleSection('stats')">
+          <div class="admin-section-head-left"><h1>Estadístiques de visites</h1></div>
+          <svg class="admin-section-chev" :class="{ open: sectionsOpen.stats }" width="16" height="16" viewBox="0 0 14 14" fill="none"><path d="M3.5 5.5 7 9l3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div class="admin-section-body" v-if="sectionsOpen.stats">
+          <p style="margin:-10px 0 16px;font:400 13px Inter, sans-serif;color:var(--muted2);max-width:60ch;line-height:1.5">Dades agregades de tots els usuaris que tenen les seves dades sincronitzades a Firestore.</p>
+          <div v-if="statsLoading" class="stat-empty">Carregant estadístiques…</div>
+          <template v-else-if="stats">
+            <div class="stat-grid">
+              <div class="stat-card stat-card--click" @click="openTopUsersModal" role="button" tabindex="0"><span class="v">{{ stats.totalUsers }}</span><span class="l">Usuaris ›</span></div>
+              <div class="stat-card"><span class="v">{{ stats.totalVisits }}</span><span class="l">Visites totals</span></div>
+              <div class="stat-card"><span class="v">{{ stats.visitsToday }}</span><span class="l">Visites avui</span></div>
+              <div class="stat-card"><span class="v">{{ stats.usersWithEmail }}</span><span class="l">Amb email guardat</span></div>
+            </div>
+            <div class="stat-bars">
+              <div class="stat-bar-row" v-for="day in stats.last7Days" :key="day.date">
+                <span class="d">{{ day.label }}</span>
+                <span class="track"><span class="fill" :style="{ width: (stats.maxDay ? (day.count / stats.maxDay * 100) : 0) + '%' }"></span></span>
+                <span class="n">{{ day.count }}</span>
+              </div>
+            </div>
+          </template>
+          <div v-else class="stat-empty">No s'han pogut carregar les estadístiques. <a href="#" @click.prevent="loadStats" style="color:var(--accent);font-weight:700">Torna-ho a provar</a></div>
+        </div>
+      </div>
+
+      <!-- ============ LLANÇADOR DE L'EDITOR DE TEMES ============ -->
+      <div class="admin-section">
+        <div class="admin-section-head" @click="toggleSection('themes')">
+          <div class="admin-section-head-left"><h1>Editor de temes</h1></div>
+          <svg class="admin-section-chev" :class="{ open: sectionsOpen.themes }" width="16" height="16" viewBox="0 0 14 14" fill="none"><path d="M3.5 5.5 7 9l3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div class="admin-section-body" v-if="sectionsOpen.themes">
+          <p style="margin:-10px 0 16px;font:400 13px Inter, sans-serif;color:var(--muted2);max-width:60ch;line-height:1.5">Toca qualsevol part d'una classificació real per canviar-ne el color, amb vista prèvia a l'instant. Els canvis es publiquen a l'app en desar-los — no cal tornar a pujar cap fitxer.</p>
+          <div class="te-launch-card">
+            <div class="txt">
+              <strong>6 temes × 3 modes d'aparença</strong>
+              <span>Esmeralda, Índigo, Terracota, Petroleo, Vino, Oro Rosa — cadascun en Dia, Tarda i Nit</span>
+            </div>
+            <button type="button" class="admin-btn primary" @click="openThemeEditor">Obre l'editor de temes →</button>
+          </div>
+
+          <div style="height:20px"></div>
+          <p style="margin:0 0 12px;font:700 13px Inter, sans-serif;color:var(--text)">Disposició de la Classificació</p>
+          <p style="margin:-6px 0 14px;font:400 12.5px Inter, sans-serif;color:var(--muted2);max-width:60ch;line-height:1.5">Amb l'escut de fons activat, la taula pot mostrar-se com un bloc únic semitransparent o com a files soltes amb un buit entre elles per on s'insinua l'escut. S'aplica igual a tothom, com els retocs de tema.</p>
+          <div v-if="!standingsLayoutLoading" style="display:flex;flex-direction:column;gap:14px">
+            <div class="te-mode-seg" style="align-self:flex-start">
+              <button type="button" :class="{ active: standingsStyle === 'block' }" @click="setStandingsStyle('block')">Opció A — Transparència</button>
+              <button type="button" :class="{ active: standingsStyle === 'gapped' }" @click="setStandingsStyle('gapped')">Opció B — Files separades</button>
+            </div>
+            <div class="opacity-row" style="padding:0" :class="{ disabled: standingsStyle !== 'gapped' }" :style="{ opacity: standingsStyle === 'gapped' ? 1 : .45, pointerEvents: standingsStyle === 'gapped' ? 'auto' : 'none' }">
+              <div class="txt"><span>Separació entre files</span><span>{{ standingsGap }}px</span></div>
+              <input type="range" class="opacity-slider" min="0" max="20" :value="standingsGap" @input="onStandingsGapInput($event.target.value)" @change="commitStandingsGap" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ FIDELITZACIÓ: RATXES I LOGROS ============ -->
+      <div class="admin-section">
+        <div class="admin-section-head" @click="toggleSection('loyalty')">
+          <div class="admin-section-head-left"><h1>Fidelització: ratxes i logros</h1></div>
+          <svg class="admin-section-chev" :class="{ open: sectionsOpen.loyalty }" width="16" height="16" viewBox="0 0 14 14" fill="none"><path d="M3.5 5.5 7 9l3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div class="admin-section-body" v-if="sectionsOpen.loyalty">
+          <p style="margin:-10px 0 16px;font:400 13px Inter, sans-serif;color:var(--muted2);max-width:60ch;line-height:1.5">Cada usuari acumula una ratxa de setmanes seguides amb visita (el futbol es juga sobretot en cap de setmana, no calia exigir entrar cada dia) i un total de visites; en superar un llindar es desbloqueja una recompensa cosmètica (un tema, un identificador de lliga...) que l'usuari pot aplicar ell mateix. Visible a Ajustos a partir de la 5a visita de cada usuari. Des d'aquí es pot desactivar un logro del catàleg — deixa de poder-se desbloquejar, però un que ja s'hagi guanyat es queda.</p>
+          <div v-if="milestonesLoading" class="stat-empty">Carregant…</div>
+          <div class="milestone-list" v-else>
+            <div class="milestone-row" v-for="m in milestones" :key="m.id" :class="{ disabled: !milestonesEnabled[m.id] }">
+              <span class="milestone-icon">{{ m.icon }}</span>
+              <div class="milestone-info">
+                <div class="name">{{ rewardLabel(m) }}</div>
+                <div class="sub">{{ progressLabel(m) }}</div>
+              </div>
+              <button type="button" class="toggle" :class="{ on: milestonesEnabled[m.id] }" @click="toggleMilestone(m.id)"><div class="knob"></div></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ VALORS PER DEFECTE PER A USUARIS NOUS ============ -->
+      <div class="admin-section">
+        <div class="admin-section-head" @click="toggleSection('defaults')">
+          <div class="admin-section-head-left"><h1>Valors per defecte per a usuaris nous</h1></div>
+          <svg class="admin-section-chev" :class="{ open: sectionsOpen.defaults }" width="16" height="16" viewBox="0 0 14 14" fill="none"><path d="M3.5 5.5 7 9l3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div class="admin-section-body" v-if="sectionsOpen.defaults">
+          <p style="margin:-10px 0 16px;font:400 13px Inter, sans-serif;color:var(--muted2);max-width:60ch;line-height:1.5">Tema, tipografia, navegació, idioma i mode d'aparença amb què arrenca l'app la primera vegada que algú l'obre. Es guarden a Firestore (config/appDefaults), així que apliquen a tothom qui encara no hagi triat res pel seu compte — un usuari que ja ha canviat les seves preferències no es veu afectat.</p>
+          <div v-if="defaultsLoading" class="stat-empty">Carregant…</div>
+          <div class="settings-card" style="max-width:460px" v-else>
+            <div class="field-group-label">Color</div>
+            <div class="field-row">
+              <label>Tema</label>
+              <div class="theme-select-trigger" :class="{ open: appThemeMenuOpen }" @click="appThemeMenuOpen = !appThemeMenuOpen">
+                <div class="theme-swatch" :style="{ background: (themes.find(x => x.id === appThemeId) || themes[0]).accent }"></div>
+                <span>{{ (themes.find(x => x.id === appThemeId) || themes[0]).label }}</span>
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3.5 5.5 7 9l3.5-3.5" stroke="#8B9491" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <Transition name="pop"><div class="theme-select-panel" v-if="appThemeMenuOpen">
+                <div class="theme-option" v-for="th in themes" :key="th.id" :class="{ active: th.id === appThemeId }" @click="setAppTheme(th.id)">
+                  <div class="theme-swatch" :style="{ background: th.accent }"></div>
+                  <span>{{ th.label }}</span>
+                  <svg v-if="th.id === appThemeId" width="13" height="13" viewBox="0 0 14 14" fill="none"><path d="M2.8 7.4 5.6 10l5.6-6" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </div>
+              </div></Transition>
+            </div>
+
+            <div class="field-group-label">Lletra</div>
+            <div class="field-row">
+              <label>Tipografia</label>
+              <div class="theme-select-trigger" :class="{ open: appFontMenuOpen }" @click="appFontMenuOpen = !appFontMenuOpen">
+                <span :style="{ fontFamily: (fontFamilies.find(x => x.id === appFontFamilyId) || fontFamilies[0]).stack }">{{ (fontFamilies.find(x => x.id === appFontFamilyId) || fontFamilies[0]).label }}</span>
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3.5 5.5 7 9l3.5-3.5" stroke="#8B9491" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <Transition name="pop"><div class="theme-select-panel font-select-panel" v-if="appFontMenuOpen">
+                <div class="theme-option font-option" v-for="fam in fontFamilies" :key="fam.id" :class="{ active: fam.id === appFontFamilyId }" @click="setAppFontFamily(fam.id)">
+                  <div class="font-option-text" :style="{ fontFamily: fam.stack }">
+                    <span class="font-option-name">{{ fam.label }}</span>
+                    <span class="font-option-sample">Resultats i estadístiques en directe</span>
+                  </div>
+                  <svg v-if="fam.id === appFontFamilyId" width="13" height="13" viewBox="0 0 14 14" fill="none"><path d="M2.8 7.4 5.6 10l5.6-6" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </div>
+              </div></Transition>
+            </div>
+            <div class="field-row">
+              <label>Mida de lletra</label>
+              <div class="lang-toggle">
+                <button type="button" v-for="sz in fontSizes" :key="sz.id" :class="{ active: appFontSizeId === sz.id }" @click="setAppFontSize(sz.id)">{{ sz.label }}</button>
+              </div>
+            </div>
+
+            <div class="field-group-label">Navegació</div>
+            <div class="field-row">
+              <label>Barra de navegació</label>
+              <div class="lang-toggle">
+                <button type="button" :class="{ active: appNavStyle === 'pill' }" @click="setAppNavStyle('pill')">Píndola</button>
+                <button type="button" :class="{ active: appNavStyle === 'notch' }" @click="setAppNavStyle('notch')">Retall</button>
+              </div>
+            </div>
+            <div class="field-row" v-if="appNavStyle === 'notch'">
+              <label>Botó central</label>
+              <div class="lang-toggle lang-toggle--3">
+                <button type="button" :class="{ active: appFabStyle === 'glass' }" @click="setAppFabStyle('glass')">Vidre esmerilat</button>
+                <button type="button" :class="{ active: appFabStyle === 'water' }" @click="setAppFabStyle('water')">Aigua en moviment</button>
+                <button type="button" :class="{ active: appFabStyle === 'tint' }" @click="setAppFabStyle('tint')">Desenfocament amb tint</button>
+              </div>
+            </div>
+            <div class="field-row">
+              <label>Identificador de lliga</label>
+              <div class="theme-select-trigger" :class="{ open: appTagMenuOpen }" @click="appTagMenuOpen = !appTagMenuOpen">
+                <span>{{ appTagStyle === 'numbers' ? 'Números' : appTagStyle === 'symbols' ? 'Símbols' : 'Lletres' }}</span>
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3.5 5.5 7 9l3.5-3.5" stroke="#8B9491" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <Transition name="pop"><div class="theme-select-panel" v-if="appTagMenuOpen">
+                <div class="theme-option" :class="{ active: appTagStyle === 'letters' }" @click="setAppTagStyle('letters')">
+                  <span>Lletres</span>
+                  <svg v-if="appTagStyle === 'letters'" width="13" height="13" viewBox="0 0 14 14" fill="none"><path d="M2.8 7.4 5.6 10l5.6-6" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </div>
+                <div class="theme-option" :class="{ active: appTagStyle === 'numbers' }" @click="setAppTagStyle('numbers')">
+                  <span>Números</span>
+                  <svg v-if="appTagStyle === 'numbers'" width="13" height="13" viewBox="0 0 14 14" fill="none"><path d="M2.8 7.4 5.6 10l5.6-6" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </div>
+                <div class="theme-option" :class="{ active: appTagStyle === 'symbols' }" @click="setAppTagStyle('symbols')">
+                  <span>Símbols</span>
+                  <svg v-if="appTagStyle === 'symbols'" width="13" height="13" viewBox="0 0 14 14" fill="none"><path d="M2.8 7.4 5.6 10l5.6-6" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </div>
+              </div></Transition>
+            </div>
+
+            <div class="field-group-label">Mode</div>
+            <div class="field-row">
+              <label>Aspecte</label>
+              <div class="lang-toggle">
+                <button type="button" :class="{ active: appMode === 'day' }" @click="setAppMode('day')">Dia</button>
+                <button type="button" :class="{ active: appMode === 'evening' }" @click="setAppMode('evening')">Tarda</button>
+                <button type="button" :class="{ active: appMode === 'night' }" @click="setAppMode('night')">Nit</button>
+              </div>
+            </div>
+
+            <div class="field-group-label">Idioma</div>
+            <div class="field-row">
+              <label>Idioma per defecte</label>
+              <div class="lang-toggle">
+                <button type="button" :class="{ active: appLang === 'es' }" @click="setAppLang('es')">ES</button>
+                <button type="button" :class="{ active: appLang === 'cat' }" @click="setAppLang('cat')">CAT</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ ESCUTS PENDENTS: equips sense escut a les ligues seguides ============ -->
+      <!-- Secció sencera oculta mentre ESCUDO_SEARCH_FEATURE_ENABLED sigui false. -->
+      <div class="admin-section" v-if="escudoSearchFeatureEnabled" id="pending-escudos-section">
+        <div class="admin-section-head" @click="toggleSection('escudos')">
+          <div class="admin-section-head-left">
+            <h1>Escuts pendents</h1>
+            <span class="admin-section-count" v-if="pendingEscudos.length">{{ pendingEscudos.length }}</span>
+          </div>
+          <svg class="admin-section-chev" :class="{ open: sectionsOpen.escudos }" width="16" height="16" viewBox="0 0 14 14" fill="none"><path d="M3.5 5.5 7 9l3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div class="admin-section-body" v-if="sectionsOpen.escudos">
+          <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:14px; margin:-10px 0 16px">
+            <p style="font:400 13px Inter, sans-serif;color:var(--muted2);max-width:60ch;line-height:1.5">Equips de les ligues que algú segueix realment pels quals la Federació Catalana no té escut registrat (error seu, no nostre). El seu buscador de clubs no es pot consultar automàticament — busca'l tu mateix (Google Imatges o fcf.cat) i enganxa aquí la URL: es guarda per a tothom i cap usuari més d'aquest equip tornarà a veure el problema.</p>
+            <button type="button" class="admin-btn" style="flex-shrink:0" @click="loadPendingEscudos" :disabled="pendingEscudosLoading">↻ Actualitzar</button>
+          </div>
+          <div v-if="pendingEscudosLoading" class="stat-empty">Escanejant les ligues seguides i comprovant que els escuts carreguin de veritat…</div>
+          <div v-else-if="pendingScanError" class="stat-empty">
+            No s'ha pogut completar l'escaneig<span v-if="pendingScanErrorMessage">: {{ pendingScanErrorMessage }}</span>.
+            <a href="#" @click.prevent="loadPendingEscudos" style="color:var(--accent);font-weight:700">Torna-ho a provar</a>
+          </div>
+          <div v-else-if="pendingLeaguesCount === 0" class="stat-empty">Encara no hi ha cap lliga registrada (es registren soles quan algú les segueix des de l'app). Si ja n'hi havia abans d'aquesta funció, apareixeran en quant algú torni a obrir l'app amb la seva lliga activa.</div>
+          <div v-else-if="!pendingEscudos.length" class="stat-empty">No hi ha cap escut pendent ara mateix ({{ pendingLeaguesCount }} {{ pendingLeaguesCount === 1 ? 'lliga escanejada' : 'ligues escanejades' }}).</div>
+          <div class="pending-escudo-list" v-else>
+            <template v-for="p in pendingEscudos" :key="p.key">
+              <div class="pending-escudo-row">
+                <div class="pending-escudo-info">
+                  <span class="pending-escudo-name">{{ p.name }}</span>
+                  <span class="pending-escudo-leagues">{{ p.leagues.join(' · ') }}</span>
+                </div>
+                <button type="button" class="admin-btn" @click="openEscudoAssignFor(p)">{{ escudoAssignOpenFor === p.key ? 'Tancar' : 'Assignar' }}</button>
+              </div>
+              <div class="pending-escudo-assign" v-if="escudoAssignOpenFor === p.key">
+                <div class="pending-escudo-help-links">
+                  <a :href="googleImagesSearchUrl(p.name)" target="_blank" rel="noopener" class="admin-btn">🔍 Google Imatges ↗</a>
+                  <a :href="fcfClubsSearchUrl(p.name)" target="_blank" rel="noopener" class="admin-btn">🔍 fcf.cat ↗</a>
+                </div>
+                <div class="pending-escudo-url-row">
+                  <div class="pending-escudo-preview">
+                    <img v-if="escudoUrlDraft.trim()" :src="escudoUrlDraft.trim()" alt="" @error="$event.target.style.visibility = 'hidden'" @load="$event.target.style.visibility = 'visible'" />
+                    <span v-else>—</span>
+                  </div>
+                  <input type="text" v-model="escudoUrlDraft" placeholder="https://…/escut.png" class="pending-escudo-url-input" @keyup.enter="confirmPendingEscudo" />
+                </div>
+                <div class="btn-row" style="margin-top:10px">
+                  <button type="button" class="btn btn-secondary" style="flex:1" @click="openEscudoAssignFor(p)">Cancel·lar</button>
+                  <button type="button" class="btn btn-primary" style="flex:1" :disabled="!escudoUrlDraft.trim()" @click="confirmPendingEscudo">Confirmar</button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ MODAL: usuaris més actius ============ -->
+    <Transition name="modal">
+    <div class="modal-backdrop center" v-if="topUsersModalOpen" @click.self="closeTopUsersModal">
+      <div class="modal-dialog">
+        <div class="modal-dialog-title">
+          <strong>Usuaris més actius</strong>
+          <span>Ordenats per nombre de visites</span>
+        </div>
+        <div class="top-users-list" v-if="topUsers.length">
+          <div class="top-user-row" v-for="(u, idx) in topUsers" :key="u.id">
+            <span class="top-user-rank">{{ idx + 1 }}</span>
+            <div class="top-user-info">
+              <div class="name">{{ u.name }}</div>
+              <div class="sub">{{ u.sub }}</div>
+            </div>
+            <div class="top-user-visits"><span class="l">Visites</span>{{ u.visits }}</div>
+          </div>
+        </div>
+        <div v-else class="stat-empty">Encara no hi ha dades d'usuaris.</div>
+        <div class="btn-row" style="margin-top:14px">
+          <button type="button" class="btn btn-primary" style="flex:1" @click="closeTopUsersModal">Tancar</button>
+        </div>
+      </div>
+    </div>
+    </Transition>
+
+    <!-- ============ EDITOR DE TEMES: PANTALLA COMPLETA ============ -->
+    <div class="theme-editor-overlay" v-if="themeEditorOpen">
+      <div class="te-topbar">
+        <button type="button" class="te-back" @click="closeThemeEditor">← Tancar</button>
+        <div class="te-theme-chips">
+          <button type="button" class="te-chip" v-for="th in themes" :key="th.id" :class="{ active: teTheme === th.id }" @click="setTeTheme(th.id)">
+            <span class="dot" :style="{ background: th.accent }"></span>{{ th.label }}
+          </button>
+        </div>
+        <div class="te-mode-seg">
+          <button type="button" :class="{ active: teMode === 'day' }" @click="setTeMode('day')">Dia</button>
+          <button type="button" :class="{ active: teMode === 'evening' }" @click="setTeMode('evening')">Tarda</button>
+          <button type="button" :class="{ active: teMode === 'night' }" @click="setTeMode('night')">Nit</button>
+        </div>
+        <button type="button" class="admin-btn primary" @click="saveThemeCombo">Desa aquest tema</button>
+      </div>
+
+      <p class="te-hint">Toca qualsevol part de la classificació per canviar-ne el color · {{ themes.find(x => x.id === teTheme).label }} · {{ teMode === 'day' ? 'Dia' : teMode === 'evening' ? 'Tarda' : 'Nit' }}</p>
+
+      <div class="te-stage">
+        <div class="phone-shell">
+          <div class="screen te-editable" data-token="--bg" @click="openTokenEditor('--bg')">
+            <div class="screen-head">
+              <div class="screen-title-row">
+                <div class="screen-title-block">
+                  <div class="screen-title-text">
+                    <span class="screen-eyebrow te-editable" data-token="--accent" @click.stop="openTokenEditor('--accent')">Primera Catalana · Grup A</span>
+                    <span class="screen-title te-editable" data-token="--text" @click.stop="openTokenEditor('--text')">Classificació</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="tab-scroll noscroll">
+              <div class="standings-head te-editable" data-token="--muted4" @click.stop="openTokenEditor('--muted4')">
+                <span class="sh-pos">#</span>
+                <span class="sh-team">Equip</span>
+                <span class="sh-pj">PJ</span>
+                <span class="sh-dg">DG</span>
+                <span class="sh-pts">Pts</span>
+              </div>
+              <div class="standings-list">
+                <div class="standing-row zone-champions te-editable" data-token="--bg-elevated" @click.stop="openTokenEditor('--bg-elevated')">
+                  <div class="standing-zone te-editable" data-token="--accent" @click.stop="openTokenEditor('--accent')"></div>
+                  <span class="standing-pos te-editable" data-token="--muted" @click.stop="openTokenEditor('--muted')">1</span>
+                  <div class="standing-badge"><span>⚽</span></div>
+                  <span class="standing-name te-editable" data-token="--text" @click.stop="openTokenEditor('--text')">C.F. Ribes</span>
+                  <span class="standing-pj te-editable" data-token="--muted" @click.stop="openTokenEditor('--muted')">14</span>
+                  <span class="standing-dg te-editable" data-token="--muted" @click.stop="openTokenEditor('--muted')">+22</span>
+                  <span class="standing-pts te-editable" data-token="--text" @click.stop="openTokenEditor('--text')">34</span>
+                </div>
+                <div class="standing-row zone-champions te-editable" data-token="--border" @click.stop="openTokenEditor('--border')">
+                  <div class="standing-zone"></div>
+                  <span class="standing-pos">2</span>
+                  <div class="standing-badge"><span>⚽</span></div>
+                  <span class="standing-name">U.E. Vilanova</span>
+                  <span class="standing-pj">14</span>
+                  <span class="standing-dg">+15</span>
+                  <span class="standing-pts">30</span>
+                </div>
+                <div class="standing-row">
+                  <div class="standing-zone"></div>
+                  <span class="standing-pos">3</span>
+                  <div class="standing-badge"><span>⚽</span></div>
+                  <span class="standing-name">C.E. Sitges</span>
+                  <span class="standing-pj">14</span>
+                  <span class="standing-dg">+4</span>
+                  <span class="standing-pts">24</span>
+                </div>
+              </div>
+
+              <div class="fav-card te-editable" data-token="--accent" @click.stop="openTokenEditor('--accent')">
+                <div class="fav-card-head">
+                  <span class="standing-pos te-editable" data-token="--accent" @click.stop="openTokenEditor('--accent')">4</span>
+                  <div class="fav-card-badge"><span>⚽</span></div>
+                  <div class="fav-card-name">
+                    <strong class="te-editable" data-token="--text" @click.stop="openTokenEditor('--text')">F.C. Cubelles</strong>
+                    <span class="fav-card-tag te-editable" data-token="--accent" @click.stop="openTokenEditor('--accent')">El teu equip</span>
+                  </div>
+                  <span class="fav-card-pts te-editable" data-token="--text" @click.stop="openTokenEditor('--text')">21</span>
+                </div>
+                <div class="fav-stats-grid te-editable" data-token="--muted2" @click.stop="openTokenEditor('--muted2')">
+                  <div class="fav-stat"><span class="v te-editable" data-token="--text" @click.stop="openTokenEditor('--text')">14</span><span class="l te-editable" data-token="--muted2" @click.stop="openTokenEditor('--muted2')">PJ</span></div>
+                  <div class="fav-stat"><span class="v te-editable" data-token="--text" @click.stop="openTokenEditor('--text')">6</span><span class="l te-editable" data-token="--muted2" @click.stop="openTokenEditor('--muted2')">PG</span></div>
+                  <div class="fav-stat"><span class="v te-editable" data-token="--text" @click.stop="openTokenEditor('--text')">3</span><span class="l te-editable" data-token="--muted2" @click.stop="openTokenEditor('--muted2')">PE</span></div>
+                  <div class="fav-stat"><span class="v te-editable" data-token="--text" @click.stop="openTokenEditor('--text')">5</span><span class="l te-editable" data-token="--muted2" @click.stop="openTokenEditor('--muted2')">PP</span></div>
+                  <div class="fav-stat"><span class="v te-editable" data-token="--text" @click.stop="openTokenEditor('--text')">19</span><span class="l te-editable" data-token="--muted2" @click.stop="openTokenEditor('--muted2')">GF</span></div>
+                  <div class="fav-stat"><span class="v te-editable" data-token="--text" @click.stop="openTokenEditor('--text')">17</span><span class="l te-editable" data-token="--muted2" @click.stop="openTokenEditor('--muted2')">GC</span></div>
+                </div>
+                <div class="fav-form-row">
+                  <div class="fav-form-label">
+                    <span class="te-editable" data-token="--muted2" @click.stop="openTokenEditor('--muted2')">Últims 5</span>
+                    <span class="te-editable" data-token="--muted4" @click.stop="openTokenEditor('--muted4')">Toca per veure l'acta</span>
+                  </div>
+                  <div class="fav-form-pills">
+                    <span class="form-chip W te-editable" data-token="--accent" @click.stop="openTokenEditor('--accent')">V</span>
+                    <span class="form-chip D te-editable" data-token="--warn" @click.stop="openTokenEditor('--warn')">E</span>
+                    <span class="form-chip L te-editable" data-token="--live" @click.stop="openTokenEditor('--live')">D</span>
+                    <span class="form-chip W te-editable" data-token="--accent" @click.stop="openTokenEditor('--accent')">V</span>
+                    <span class="form-chip W te-editable" data-token="--accent" @click.stop="openTokenEditor('--accent')">V</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="standings-list" style="margin-top:10px">
+                <div class="standing-row zone-europa te-editable" data-token="--warn" @click.stop="openTokenEditor('--warn')">
+                  <div class="standing-zone"></div>
+                  <span class="standing-pos">5</span>
+                  <div class="standing-badge"><span>⚽</span></div>
+                  <span class="standing-name">U.D. Vilafranca</span>
+                  <span class="standing-pj">14</span>
+                  <span class="standing-dg">-2</span>
+                  <span class="standing-pts">18</span>
+                </div>
+                <div class="standing-row zone-relegation te-editable" data-token="--live" @click.stop="openTokenEditor('--live')">
+                  <div class="standing-zone"></div>
+                  <span class="standing-pos">6</span>
+                  <div class="standing-badge"><span>⚽</span></div>
+                  <span class="standing-name">C.F. Gavà</span>
+                  <span class="standing-pj">14</span>
+                  <span class="standing-dg">-11</span>
+                  <span class="standing-pts">9</span>
+                </div>
+              </div>
+
+              <div class="standings-legend te-editable" data-token="--muted3" @click.stop="openTokenEditor('--muted3')">
+                <div class="standings-legend-item"><span class="dot" style="background:var(--accent)"></span><span>Champions</span></div>
+                <div class="standings-legend-item"><span class="dot" style="background:var(--warn)"></span><span>Europa</span></div>
+                <div class="standings-legend-item"><span class="dot" style="background:var(--live)"></span><span>Descens</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MODAL: edició d'un color -->
+      <Transition name="modal">
+      <div class="modal-backdrop center" v-if="tokenEditorOpen" @click.self="closeTokenEditor">
+        <div class="modal-dialog te-color-modal">
+          <div class="modal-dialog-title">
+            <strong>{{ tokenMeta(editingToken).label }}</strong>
+            <span>{{ tokenMeta(editingToken).sub }}</span>
+          </div>
+          <div class="te-swatch-preview"><div class="te-swatch-fill" :style="{ background: combineHex(editingHex6, editingOpacity) }"></div></div>
+
+          <div class="te-sv-square" :style="{ background: 'linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, ' + hueHex() + ')' }"
+               @pointerdown="onSvPointerDown" @pointermove="onSvPointerMove">
+            <div class="te-sv-thumb" :style="{ left: pickerSat + '%', top: (100 - pickerVal) + '%' }"></div>
+          </div>
+          <div class="te-hue-strip" @pointerdown="onHuePointerDown" @pointermove="onHuePointerMove">
+            <div class="te-hue-thumb" :style="{ left: (pickerHue / 360 * 100) + '%' }"></div>
+          </div>
+
+          <div class="te-color-row">
+            <input type="text" class="te-hex-input" :value="combineHex(editingHex6, editingOpacity)" @change="onTeHexInput($event.target.value)" />
+          </div>
+
+          <div class="te-presets">
+            <button type="button" class="te-preset-swatch" v-for="c in presetColors" :key="c" :style="{ background: c }" @click="pickPreset(c)" :aria-label="c"></button>
+          </div>
+
+          <div class="opacity-row" style="padding:0">
+            <div class="txt"><span>Transparència</span><span>{{ editingOpacity }}%</span></div>
+            <input type="range" class="opacity-slider" min="0" max="100" :value="editingOpacity" @input="onTeOpacityInput($event.target.value)" />
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-secondary" style="flex:1" @click="resetTeToken">Restablir</button>
+            <button type="button" class="btn btn-primary" style="flex:1" @click="closeTokenEditor">Fet</button>
+          </div>
+        </div>
+      </div>
+      </Transition>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // Mateix projecte de Firebase que admin-login.html i firestore-sync.js.
+      // Comprova la sessió abans de mostrar res: si no hi ha ningú
+      // autenticat, fora — cap a la pantalla de login. Es carrega amb
+      // import() dinàmic (no type="module") perquè si la CDN de Firebase
+      // falla, es pugui mostrar un avís enlloc de deixar la pàgina en blanc
+      // per sempre (visibility:hidden inicial, veure el <style> de dalt).
+      // authDomain apunta al dominio real de Hosting, no al .firebaseapp.com
+      // por defecto — ver el comentario largo en firestore-sync.js: si no
+      // coincide, el iframe interno de Firebase Auth queda como
+      // almacenamiento de tercero y el navegador se lo bloquea.
+      var FIREBASE_CONFIG = {
+        apiKey: "AIzaSyAXAYvCQ-XS0x5JmJwzXFcIAV8kKGcCm-Q",
+        authDomain: "noufutbolcat.web.app",
+        projectId: "noufutbolcat",
+        storageBucket: "noufutbolcat.firebasestorage.app",
+        messagingSenderId: "1058399120596",
+        appId: "1:1058399120596:web:b8edb292f2c7cabc6a9f41"
+      };
+      var FIREBASE_SDK_VERSION = "10.14.1";
+
+      function showAuthError() {
+        document.body.style.visibility = "visible";
+        document.body.innerHTML =
+          '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center">' +
+          '<div style="font:600 14px Inter,sans-serif;color:var(--text2);max-width:320px;line-height:1.5">' +
+          'No s\'ha pogut comprovar la sessió. Comprova la connexió i torna-ho a provar.<br/><br/>' +
+          '<a href="./admin-login.html" style="color:var(--accent);font-weight:700">Tornar al login →</a>' +
+          '</div></div>';
+      }
+
+      var settled = false;
+      var timer = setTimeout(function () { settled = true; showAuthError(); }, 8000);
+      var base = "https://www.gstatic.com/firebasejs/" + FIREBASE_SDK_VERSION + "/";
+
+      Promise.all([import(base + "firebase-app.js"), import(base + "firebase-auth.js"), import(base + "firebase-firestore.js")])
+        .then(function (mods) {
+          if (settled) return;
+          var appMod = mods[0], authMod = mods[1], dbMod = mods[2];
+          var app = appMod.initializeApp(FIREBASE_CONFIG);
+          var auth = authMod.getAuth(app);
+          var db = dbMod.getFirestore(app);
+
+          // Exposats perquè l'app de Vue (script de sota, no és un module)
+          // pugui llegir/escriure config/appDefaults i llistar users/* sense
+          // haver de tornar a carregar el SDK de Firebase. OJO: es guarda en
+          // una variable local, NO en window.__adminDb todavía — eso se hace
+          // más abajo, dentro de onAuthStateChanged, una vez confirmado que
+          // hay sesión real. Si se expusiera aquí mismo, whenAdminDbReady()
+          // (que solo comprueba si window.__adminDb existe) podría dar luz
+          // verde a una lectura de Firestore ANTES de que Firebase Auth
+          // termine de restaurar la sesión — dos cosas que pasan por
+          // separado y no a la vez. Con reglas que solo exigen "auth != null"
+          // eso rara vez se nota (el SDK de Firestore suele esperar igual),
+          // pero con la de messages/ (que además exige sign_in_provider ==
+          // 'password') se traducía en un "Missing or insufficient
+          // permissions" real en la primera carga.
+          var adminDb = {
+            getDefaults: function () {
+              return dbMod.getDoc(dbMod.doc(db, "config", "appDefaults")).then(function (snap) {
+                return snap.exists() ? snap.data() : null;
+              });
+            },
+            saveDefaults: function (data) {
+              return dbMod.setDoc(dbMod.doc(db, "config", "appDefaults"), data, { merge: true });
+            },
+            getMilestonesConfig: function () {
+              return dbMod.getDoc(dbMod.doc(db, "config", "milestones")).then(function (snap) {
+                return snap.exists() ? snap.data() : null;
+              });
+            },
+            saveMilestonesConfig: function (data) {
+              return dbMod.setDoc(dbMod.doc(db, "config", "milestones"), data, { merge: true });
+            },
+            getThemeOverrides: function () {
+              return dbMod.getDoc(dbMod.doc(db, "config", "themeOverrides")).then(function (snap) {
+                return snap.exists() ? snap.data() : null;
+              });
+            },
+            saveThemeOverrides: function (data) {
+              return dbMod.setDoc(dbMod.doc(db, "config", "themeOverrides"), data, { merge: true });
+            },
+            getStandingsLayout: function () {
+              return dbMod.getDoc(dbMod.doc(db, "config", "standingsLayout")).then(function (snap) {
+                return snap.exists() ? snap.data() : null;
+              });
+            },
+            saveStandingsLayout: function (data) {
+              return dbMod.setDoc(dbMod.doc(db, "config", "standingsLayout"), data, { merge: true });
+            },
+            getEscudoOverrides: function () {
+              return dbMod.getDoc(dbMod.doc(db, "config", "escudoOverrides")).then(function (snap) {
+                return snap.exists() ? snap.data() : null;
+              });
+            },
+            saveEscudoOverride: function (teamKey, escudoUrl) {
+              var data = {};
+              data[teamKey] = escudoUrl;
+              return dbMod.setDoc(dbMod.doc(db, "config", "escudoOverrides"), data, { merge: true });
+            },
+            listUsers: function () {
+              return dbMod.getDocs(dbMod.collection(db, "users")).then(function (qs) {
+                var out = [];
+                qs.forEach(function (d) { var data = d.data() || {}; data.__id = d.id; out.push(data); });
+                return out;
+              });
+            },
+            listLeagues: function () {
+              return dbMod.getDocs(dbMod.collection(db, "leagues")).then(function (qs) {
+                var out = [];
+                qs.forEach(function (d) { var data = d.data() || {}; data.key = d.id; out.push(data); });
+                return out;
+              });
+            },
+            listMessages: function () {
+              return dbMod.getDocs(dbMod.collection(db, "messages")).then(function (qs) {
+                var out = [];
+                qs.forEach(function (d) { var data = d.data() || {}; data.id = d.id; out.push(data); });
+                // Limpieza oportunista: un mensaje YA LEÍDO con más de un mes
+                // se borra solo, aquí, en cuanto el admin vuelve a abrir el
+                // panel — no hay ningún cron/Cloud Function en este proyecto,
+                // así que "purgar al leer" es el mismo patrón ya usado para
+                // el documento anónimo huérfano en firestore-sync.js. Un
+                // mensaje sin leer nunca se borra solo, por viejo que sea.
+                var ONE_MONTH_MS = 30 * 24 * 60 * 60 * 1000;
+                var now = Date.now();
+                var kept = [];
+                var deletions = [];
+                out.forEach(function (m) {
+                  var ms = m.createdAt && m.createdAt.toMillis ? m.createdAt.toMillis() : null;
+                  if (m.read && ms && (now - ms) > ONE_MONTH_MS) {
+                    deletions.push(dbMod.deleteDoc(dbMod.doc(db, "messages", m.id)).catch(function () {}));
+                  } else {
+                    kept.push(m);
+                  }
+                });
+                return Promise.all(deletions).then(function () {
+                  // Más recientes primero. createdAt es un Timestamp de
+                  // Firestore (tiene .toMillis()); si aún no se ha
+                  // confirmado en servidor (serverTimestamp pendiente) puede
+                  // venir null, lo mandamos al final.
+                  kept.sort(function (a, b) {
+                    var ta = a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0;
+                    var tb = b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0;
+                    return tb - ta;
+                  });
+                  return kept;
+                });
+              });
+            },
+            markMessageRead: function (id) {
+              return dbMod.setDoc(dbMod.doc(db, "messages", id), { read: true }, { merge: true });
+            },
+            // Diagnóstico para "Missing or insufficient permissions" en
+            // messages/ (esa colección exige sign_in_provider == 'password',
+            // a diferencia del resto): permite comprobar desde fuera, sin
+            // adivinar, si de verdad hay sesión password activa en el
+            // instante del fallo, o si aún no se ha restaurado (carrera
+            // entre "window.__adminDb ya existe" y "Firebase Auth ya sabe
+            // quién eres", que son dos cosas distintas).
+            debugAuth: function () {
+              var u = auth.currentUser;
+              if (!u) return { signedIn: false };
+              return {
+                signedIn: true, uid: u.uid, email: u.email,
+                providerId: (u.providerData[0] || {}).providerId || null
+              };
+            }
+          };
+
+          authMod.onAuthStateChanged(auth, function (user) {
+            clearTimeout(timer);
+            if (settled) return;
+            settled = true;
+            // user.isAnonymous, no solo "user existe": el mismo navegador
+            // puede tener guardada una sesión anónima de haber usado antes
+            // la app pública en el mismo origen (esa SÍ hace
+            // signInAnonymously siempre) — Firebase Auth persiste la sesión
+            // por origen, así que admin.html se la encuentra ya puesta y,
+            // sin este chequeo, la trataba como "hay alguien logueado" y
+            // dejaba pasar sin pedir contraseña real. Firestore rechazaba
+            // luego correctamente las lecturas protegidas (de ahí el
+            // "Missing or insufficient permissions" con un uid sin email ni
+            // proveedor), pero la pantalla de admin no debería ni llegar a
+            // mostrarse en ese caso.
+            if (!user || user.isAnonymous) {
+              window.location.href = "./admin-login.html";
+              return;
+            }
+            window.__adminDb = adminDb; // ahora sí: sesión password confirmada de verdad
+            document.body.style.visibility = "visible";
+          });
+
+          window.__adminSignOut = function () {
+            return authMod.signOut(auth).then(function () {
+              window.location.href = "./admin-login.html";
+            });
+          };
+        })
+        .catch(function () {
+          clearTimeout(timer);
+          if (!settled) { settled = true; showAuthError(); }
+        });
+    })();
+  </script>
+
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var THEMES = [
+        { id: "esmeralda", label: "Esmeralda", accent: "#3F7D5C" },
+        { id: "indigo", label: "Índigo", accent: "#5B5FA8" },
+        { id: "terracota", label: "Terracota", accent: "#A8563C" },
+        { id: "petroleo", label: "Petróleo", accent: "#0E8F8F" },
+        { id: "vino", label: "Vino", accent: "#8B3552" },
+        { id: "rosa", label: "Oro Rosa", accent: "#C77B85" }
+      ];
+
+      var FONT_FAMILIES = [
+        { id: "inter", label: "Inter", stack: '"Inter", system-ui, -apple-system, sans-serif' },
+        { id: "poppins", label: "Poppins", stack: '"Poppins", system-ui, -apple-system, sans-serif' },
+        { id: "manrope", label: "Manrope", stack: '"Manrope", system-ui, -apple-system, sans-serif' },
+        { id: "sora", label: "Sora", stack: '"Sora", system-ui, -apple-system, sans-serif' },
+        { id: "dmsans", label: "DM Sans", stack: '"DM Sans", system-ui, -apple-system, sans-serif' },
+        { id: "outfit", label: "Outfit", stack: '"Outfit", system-ui, -apple-system, sans-serif' },
+        { id: "jakarta", label: "Plus Jakarta Sans", stack: '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif' },
+        { id: "spacegrotesk", label: "Space Grotesk", stack: '"Space Grotesk", system-ui, -apple-system, sans-serif' },
+        { id: "urbanist", label: "Urbanist", stack: '"Urbanist", system-ui, -apple-system, sans-serif' },
+        { id: "worksans", label: "Work Sans", stack: '"Work Sans", system-ui, -apple-system, sans-serif' }
+      ];
+      var FONT_SIZES = [
+        { id: "s", label: "S", scale: 0.92 },
+        { id: "m", label: "M", scale: 1 },
+        { id: "l", label: "L", scale: 1.08 },
+        { id: "xl", label: "XL", scale: 1.16 }
+      ];
+
+      // Mismo catálogo que MILESTONES en app.js — se mantiene aquí duplicado
+      // porque admin.html es un archivo independiente sin build step, igual
+      // que ya pasa con THEMES/FONT_FAMILIES. Si se añade o cambia un logro
+      // aquí hay que replicarlo en app.js (y viceversa).
+      var MILESTONES = [
+        { id: "streak_3", type: "streak", threshold: 3, kind: "tagStyle", value: "numbers", icon: "🔥" },
+        { id: "streak_6", type: "streak", threshold: 6, kind: "theme", value: "petroleo", icon: "🔥" },
+        { id: "streak_10", type: "streak", threshold: 10, kind: "fabStyle", value: "tint", icon: "🔥" },
+        { id: "visits_10", type: "visits", threshold: 10, kind: "tagStyle", value: "symbols", icon: "⚽" },
+        { id: "visits_25", type: "visits", threshold: 25, kind: "theme", value: "vino", icon: "⚽" },
+        { id: "visits_50", type: "visits", threshold: 50, kind: "theme", value: "rosa", icon: "🏆" }
+      ];
+      var TAG_LABELS = { letters: "Lletres", numbers: "Números", symbols: "Símbols" };
+      var FAB_LABELS = { glass: "Vidre esmerilat", water: "Aigua en moviment", tint: "Desenfocament amb tint" };
+      function rewardLabel(m) {
+        if (m.kind === "theme") {
+          var th = THEMES.filter(function (t) { return t.id === m.value; })[0];
+          return "Tema " + (th ? th.label : m.value);
+        }
+        if (m.kind === "tagStyle") return 'Identificador "' + (TAG_LABELS[m.value] || m.value) + '"';
+        if (m.kind === "fabStyle") return 'Botó "' + (FAB_LABELS[m.value] || m.value) + '"';
+        return m.value;
+      }
+      function progressLabel(m) {
+        return m.type === "streak" ? m.threshold + " setmanes seguides" : m.threshold + " visites";
+      }
+
+      // Valores por defecto "de fábrica" iguales a los que trae app.js — si
+      // Firestore no tiene aún un config/appDefaults guardado (primera vez
+      // que se usa este panel), el formulario arranca con estos en vez de
+      // quedar vacío.
+      var FACTORY_DEFAULTS = {
+        themeId: "esmeralda", mode: "day", fontFamilyId: "inter", fontSizeId: "xl",
+        navStyle: "notch", fabStyle: "water", tagStyle: "symbols", lang: "cat"
+      };
+
+      var toastEl = document.getElementById("toast");
+      var toastTimer = null;
+      function toast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toastEl.classList.remove("show"); }, 1400);
+      }
+
+      /** window.__adminDb lo crea el script de arriba (import() dinámico de
+       *  Firebase, async) — puede que este script se ejecute antes de que
+       *  esté listo, así que esperamos con un poll corto en vez de asumir
+       *  un orden de carga concreto entre los dos <script>. */
+      function whenAdminDbReady(cb) {
+        if (window.__adminDb) { cb(window.__adminDb); return; }
+        var tries = 0;
+        var t = setInterval(function () {
+          tries++;
+          if (window.__adminDb) { clearInterval(t); cb(window.__adminDb); }
+          else if (tries > 200) { clearInterval(t); cb(null); } // ~10s: se rinde, no se queda esperando para siempre
+        }, 50);
+      }
+
+      /** Normaliza un nombre de equipo para comparar sin distinguir mayúsculas,
+       *  acentos ni puntuación — misma lógica que normalizeTeamName en app.js
+       *  (duplicada aquí porque admin.html es un archivo independiente sin
+       *  build step, igual que THEMES/MILESTONES más arriba). */
+      function normalizeTeamName(s) {
+        return (s || "").toString().toLowerCase()
+          .normalize("NFD").replace(/[̀-ͯ]/g, "")
+          .replace(/[.,]/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+      }
+
+      // El buscador automático de escudos en fcf.cat/ca/clubs no funciona
+      // (esa página pinta los resultados con JavaScript en el navegador, un
+      // simple fetch() de servidor no ve nada) — en vez de perseguir eso, la
+      // sección "Escuts pendents" detecta los equipos sin escudo escaneando
+      // las ligas realmente seguidas (colección leagues/, ver
+      // registerFollowedLeague en firestore-sync.js) y dej que el admin
+      // asigne el escudo a mano, pegando la URL de la imagen (encontrada
+      // buscando él mismo, con los enlaces de ayuda que se ofrecen).
+      var ESCUDO_SEARCH_FEATURE_ENABLED = true;
+
+      // Mismo proxy self-hosted que usa app.js para consultar fcf.cat.
+      var FCF_PROXY_FUNCTION_URL = "https://europe-west1-noufutbolcat.cloudfunctions.net/fcfProxy";
+      var FCF_BASE = "https://www.fcf.cat/api/competition";
+      // Sin esto, una sola liga cuya Cloud Function tarde o se quede colgada
+      // (red lenta, fcf.cat sin responder) bloqueaba TODO el escaneo para
+      // siempre: Promise.all nunca se resolvía ni rechazaba, así que la
+      // sección se quedaba en "Escanejant…" sin ningún error que mostrar.
+      var FCF_FETCH_TIMEOUT_MS = 8000;
+      /** Red de seguridad genérica: si una promesa (p.ej. una lectura de
+       *  Firestore) se queda colgada sin resolver ni rechazar nunca, esto la
+       *  hace fallar igualmente pasado el plazo, en vez de dejar la UI
+       *  esperando para siempre sin ningún error que mostrar. */
+      function withTimeout(promise, ms, label) {
+        return new Promise(function (resolve, reject) {
+          var timer = setTimeout(function () { reject(new Error("Timeout (" + ms + "ms)" + (label ? " en " + label : ""))); }, ms);
+          promise.then(function (v) { clearTimeout(timer); resolve(v); }, function (e) { clearTimeout(timer); reject(e); });
+        });
+      }
+      function fcfFetch(path) {
+        var target = FCF_BASE + path;
+        var full = FCF_PROXY_FUNCTION_URL + "?url=" + encodeURIComponent(target);
+        var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        var timer = controller ? setTimeout(function () { controller.abort(); }, FCF_FETCH_TIMEOUT_MS) : null;
+        return fetch(full, { headers: { Accept: "application/json" }, signal: controller ? controller.signal : undefined })
+          .then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.json(); })
+          .then(function (result) { if (timer) clearTimeout(timer); return result; }, function (err) {
+            if (timer) clearTimeout(timer);
+            throw err && err.name === "AbortError" ? new Error("Timeout (" + FCF_FETCH_TIMEOUT_MS + "ms)") : err;
+          });
+      }
+      /** "DESCANSO"/"Descans": no es un equipo real, es como la FCF marca que
+       *  a un equipo le toca librar esa jornada — igual que isDescanso en
+       *  app.js (computeStandings), para no marcarlo como "equipo sin
+       *  escudo" por error. */
+      function isDescansoName(name, code) {
+        var n = (name || "").trim().toUpperCase();
+        if (n.indexOf("DESCAN") === 0) return true;
+        if (!code || code === "0") return true;
+        return false;
+      }
+      /** De los partidos de una liga (mismo formato que usa la app pública)
+       *  extrae la lista de equipos únicos con su escudo (o "" si la FCF no
+       *  lo trae) — no hace falta computar la clasificación completa, solo
+       *  saber qué equipos hay y si tienen escudo. */
+      function extractTeamsFromPartidos(partidosByJornada) {
+        var byId = {};
+        Object.keys(partidosByJornada || {}).forEach(function (jornadaKey) {
+          (partidosByJornada[jornadaKey] || []).forEach(function (m) {
+            if (!isDescansoName(m.NOMBRE_CASA, m.CODEQUIPO_CASA)) {
+              if (!byId[m.CODEQUIPO_CASA]) byId[m.CODEQUIPO_CASA] = { name: m.NOMBRE_CASA, escudo: m.ESCUDO_CASA || "" };
+              else if (!byId[m.CODEQUIPO_CASA].escudo && m.ESCUDO_CASA) byId[m.CODEQUIPO_CASA].escudo = m.ESCUDO_CASA;
+            }
+            if (!isDescansoName(m.NOMBRE_FUERA, m.CODEQUIPO_FUERA)) {
+              if (!byId[m.CODEQUIPO_FUERA]) byId[m.CODEQUIPO_FUERA] = { name: m.NOMBRE_FUERA, escudo: m.ESCUDO_FUERA || "" };
+              else if (!byId[m.CODEQUIPO_FUERA].escudo && m.ESCUDO_FUERA) byId[m.CODEQUIPO_FUERA].escudo = m.ESCUDO_FUERA;
+            }
+          });
+        });
+        return Object.keys(byId).map(function (id) { return byId[id]; });
+      }
+      // La FCF no solo deja a veces el campo de escudo vacío: a veces trae un
+      // nombre de archivo, pero el archivo en sí está roto en su servidor
+      // (su propia web también cae entonces a un logo genérico — confirmado
+      // comparando con fcf.cat). Un campo "no vacío" no basta para decir que
+      // el escudo está bien: hay que comprobar que la imagen carga de
+      // verdad. new Image() no necesita CORS para saber si cargó o no (a
+      // diferencia de fetch()), así que no hace falta pasar por ningún proxy.
+      var ESCUDO_BASE = "https://files.fcf.cat/escudos/clubes/escudos/";
+      var ESCUDO_CHECK_TIMEOUT_MS = 6000;
+      function checkImageLoads(url) {
+        return new Promise(function (resolve) {
+          var img = new Image();
+          var done = false;
+          var timer = setTimeout(function () { if (!done) { done = true; resolve(false); } }, ESCUDO_CHECK_TIMEOUT_MS);
+          img.onload = function () { if (!done) { done = true; clearTimeout(timer); resolve(true); } };
+          img.onerror = function () { if (!done) { done = true; clearTimeout(timer); resolve(false); } };
+          img.src = url;
+        });
+      }
+      function leagueLabelFor(league) {
+        var parts = [];
+        if (league.competicioLabel) parts.push(league.competicioLabel);
+        if (league.grupLabel && league.grupLabel !== league.competicioLabel) parts.push(league.grupLabel);
+        return parts.join(" · ") || league.key;
+      }
+      function googleImagesSearchUrl(name) {
+        return "https://www.google.com/search?tbm=isch&q=" + encodeURIComponent("escut " + name + " futbol fcf");
+      }
+      function fcfClubsSearchUrl(name) {
+        return "https://www.fcf.cat/ca/clubs?search=" + encodeURIComponent(name);
+      }
+
+      function dayLabel(dateKey, todayKey) {
+        if (dateKey === todayKey) return "Avui";
+        var parts = dateKey.split("-");
+        return parts[2] + "/" + parts[1];
+      }
+
+      // ---- Editor de temes: utilidades de color ----
+      var THEME_TOKENS = ["--bg", "--bg-elevated", "--border", "--text", "--muted", "--muted2", "--muted3", "--muted4", "--accent", "--warn", "--live"];
+      var TOKEN_META = {
+        "--bg": { label: "Fons de pantalla", sub: "Darrere de tota la pantalla" },
+        "--bg-elevated": { label: "Fons de la taula", sub: "Targeta de la classificació" },
+        "--border": { label: "Vores", sub: "Separadors entre files" },
+        "--text": { label: "Text principal", sub: "Títols, noms d'equip, punts i xifres destacades" },
+        "--muted": { label: "Text secundari", sub: "Posició, PJ i DG de cada fila" },
+        "--muted2": { label: "Text secundari (favorit)", sub: "Etiquetes PJ/PG/PE… i \"Últims 5\"" },
+        "--muted3": { label: "Llegenda", sub: "Text de Champions/Europa/Descens" },
+        "--muted4": { label: "Text terciari", sub: "Capçalera de columnes i \"Toca per veure l'acta\"" },
+        "--accent": { label: "Accent principal", sub: "Champions, equip favorit, títol de secció i resultats guanyats" },
+        "--warn": { label: "Alerta (Europa / empat)", sub: "Franja de zona Europa i resultats d'empat" },
+        "--live": { label: "Urgent (Descens / derrota)", sub: "Franja de zona de descens i resultats de derrota" }
+      };
+      // Canvas 1×1: truco para resolver CUALQUIER formato de color que
+      // devuelva getComputedStyle (rgb(), color(srgb ...) de un color-mix()
+      // sin resolver por el navegador, etc.) a un hex fiable — un parser de
+      // "rgb(...)" a mano se rompe con color-mix(), esto no.
+      var _teCanvas = document.createElement("canvas");
+      _teCanvas.width = 1; _teCanvas.height = 1;
+      var _teCtx = _teCanvas.getContext("2d");
+      function colorToHex(colorStr) {
+        if (!colorStr) return "#000000";
+        _teCtx.clearRect(0, 0, 1, 1);
+        _teCtx.fillStyle = "#000000";
+        _teCtx.fillStyle = colorStr;
+        _teCtx.fillRect(0, 0, 1, 1);
+        var d = _teCtx.getImageData(0, 0, 1, 1).data;
+        function h(n) { return ("0" + n.toString(16)).slice(-2); }
+        return ("#" + h(d[0]) + h(d[1]) + h(d[2])).toUpperCase();
+      }
+      function combineHex(hex6, opacityPct) {
+        var alpha = Math.round((Number(opacityPct) || 0) / 100 * 255);
+        var alphaHex = ("0" + alpha.toString(16)).slice(-2).toUpperCase();
+        return (hex6 || "#000000").toUpperCase() + alphaHex;
+      }
+      /** Acepta tanto un hex de 6 dígitos (opacidad 100%) como de 8 (con
+       *  alfa) — así el campo de texto también sirve para pegar un valor
+       *  exacto ya calculado (p. ej. "#A361224D") sin pasar por el selector. */
+      function splitHex8(hex) {
+        var h = (hex || "").replace("#", "").trim();
+        if (/^[0-9a-fA-F]{8}$/.test(h)) {
+          var alpha = parseInt(h.slice(6, 8), 16);
+          return { hex6: "#" + h.slice(0, 6).toUpperCase(), opacityPct: Math.round((isNaN(alpha) ? 255 : alpha) / 255 * 100) };
+        }
+        if (/^[0-9a-fA-F]{6}$/.test(h)) return { hex6: "#" + h.toUpperCase(), opacityPct: 100 };
+        return { hex6: "#000000", opacityPct: 100 };
+      }
+
+      /** Conversió HSV <-> hex per al selector de color propi (quadrat de
+       *  saturació/valor + tira de to) — substitueix el <input type="color">
+       *  del sistema operatiu perquè tot passi pel mateix modal de l'app. */
+      function hexToRgb(hex6) {
+        var h = (hex6 || "#000000").replace("#", "");
+        return { r: parseInt(h.slice(0, 2), 16) || 0, g: parseInt(h.slice(2, 4), 16) || 0, b: parseInt(h.slice(4, 6), 16) || 0 };
+      }
+      function rgbToHex(r, g, b) {
+        function h(n) { return ("0" + Math.round(Math.max(0, Math.min(255, n))).toString(16)).slice(-2); }
+        return ("#" + h(r) + h(g) + h(b)).toUpperCase();
+      }
+      function rgbToHsv(r, g, b) {
+        r /= 255; g /= 255; b /= 255;
+        var max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+        var hue = 0;
+        if (d !== 0) {
+          if (max === r) hue = ((g - b) / d) % 6;
+          else if (max === g) hue = (b - r) / d + 2;
+          else hue = (r - g) / d + 4;
+          hue *= 60;
+          if (hue < 0) hue += 360;
+        }
+        return { h: hue, s: max === 0 ? 0 : (d / max) * 100, v: max * 100 };
+      }
+      function hsvToRgb(h, s, v) {
+        s /= 100; v /= 100;
+        var c = v * s;
+        var hh = (((h % 360) + 360) % 360) / 60;
+        var x = c * (1 - Math.abs((hh % 2) - 1));
+        var r = 0, g = 0, b = 0;
+        if (hh < 1) { r = c; g = x; b = 0; }
+        else if (hh < 2) { r = x; g = c; b = 0; }
+        else if (hh < 3) { r = 0; g = c; b = x; }
+        else if (hh < 4) { r = 0; g = x; b = c; }
+        else if (hh < 5) { r = x; g = 0; b = c; }
+        else { r = c; g = 0; b = x; }
+        var m = v - c;
+        return { r: (r + m) * 255, g: (g + m) * 255, b: (b + m) * 255 };
+      }
+      function hexToHsv(hex6) { var rgb = hexToRgb(hex6); return rgbToHsv(rgb.r, rgb.g, rgb.b); }
+      function hsvToHex(h, s, v) { var rgb = hsvToRgb(h, s, v); return rgbToHex(rgb.r, rgb.g, rgb.b); }
+
+      /** Colors ràpids del selector: l'accent de cada tema + blanc i negre. */
+      var PRESET_COLORS = THEMES.map(function (t) { return t.accent; }).concat(["#FFFFFF", "#000000"]);
+
+      Vue.createApp({
+        setup: function () {
+          // Cada sección del panel es un desplegable independiente, cerrado
+          // por defecto — con tantas secciones, tenerlas todas abiertas a la
+          // vez hacía la pantalla muy larga y difícil de escanear de un vistazo.
+          var sectionsOpen = Vue.reactive({ messages: false, stats: false, themes: false, loyalty: false, defaults: false, escudos: false });
+          function toggleSection(id) { sectionsOpen[id] = !sectionsOpen[id]; }
+
+          var appThemeId = Vue.ref(FACTORY_DEFAULTS.themeId);
+          var appMode = Vue.ref(FACTORY_DEFAULTS.mode);
+          var appFontFamilyId = Vue.ref(FACTORY_DEFAULTS.fontFamilyId);
+          var appFontSizeId = Vue.ref(FACTORY_DEFAULTS.fontSizeId);
+          var appNavStyle = Vue.ref(FACTORY_DEFAULTS.navStyle);
+          var appFabStyle = Vue.ref(FACTORY_DEFAULTS.fabStyle);
+          var appTagStyle = Vue.ref(FACTORY_DEFAULTS.tagStyle);
+          var appLang = Vue.ref(FACTORY_DEFAULTS.lang);
+          var appThemeMenuOpen = Vue.ref(false);
+          var appFontMenuOpen = Vue.ref(false);
+          var appTagMenuOpen = Vue.ref(false);
+          var defaultsLoading = Vue.ref(true);
+
+          function applyDefaultsDoc(d) {
+            d = d || FACTORY_DEFAULTS;
+            if (THEMES.some(function (th) { return th.id === d.themeId; })) appThemeId.value = d.themeId;
+            var validModes = { day: true, evening: true, night: true };
+            if (validModes[d.mode]) appMode.value = d.mode;
+            if (FONT_FAMILIES.some(function (f) { return f.id === d.fontFamilyId; })) appFontFamilyId.value = d.fontFamilyId;
+            if (FONT_SIZES.some(function (s) { return s.id === d.fontSizeId; })) appFontSizeId.value = d.fontSizeId;
+            if (d.navStyle === "pill" || d.navStyle === "notch") appNavStyle.value = d.navStyle;
+            if (d.fabStyle === "glass" || d.fabStyle === "water" || d.fabStyle === "tint") appFabStyle.value = d.fabStyle;
+            if (d.tagStyle === "letters" || d.tagStyle === "numbers" || d.tagStyle === "symbols") appTagStyle.value = d.tagStyle;
+            if (d.lang === "es" || d.lang === "cat") appLang.value = d.lang;
+          }
+          function loadDefaults() {
+            defaultsLoading.value = true;
+            whenAdminDbReady(function (db) {
+              if (!db) { applyDefaultsDoc(null); defaultsLoading.value = false; toast("No s'ha pogut connectar amb Firestore"); return; }
+              db.getDefaults()
+                .then(function (d) { applyDefaultsDoc(d); })
+                .catch(function () { applyDefaultsDoc(null); toast("No s'ha pogut connectar amb Firestore"); })
+                .then(function () { defaultsLoading.value = false; });
+            });
+          }
+          function saveDefaults() {
+            whenAdminDbReady(function (db) {
+              if (!db) { toast("No s'ha pogut connectar amb Firestore"); return; }
+              db.saveDefaults({
+                themeId: appThemeId.value, mode: appMode.value, fontFamilyId: appFontFamilyId.value,
+                fontSizeId: appFontSizeId.value, navStyle: appNavStyle.value, fabStyle: appFabStyle.value,
+                tagStyle: appTagStyle.value, lang: appLang.value
+              }).then(function () { toast("Valors per defecte desats"); })
+                .catch(function () { toast("No s'ha pogut desar"); });
+            });
+          }
+          function setAppTheme(id) { appThemeId.value = id; appThemeMenuOpen.value = false; saveDefaults(); }
+          function setAppMode(id) { appMode.value = id; saveDefaults(); }
+          function setAppFontFamily(id) { appFontFamilyId.value = id; appFontMenuOpen.value = false; saveDefaults(); }
+          function setAppFontSize(id) { appFontSizeId.value = id; saveDefaults(); }
+          function setAppNavStyle(style) { appNavStyle.value = style; saveDefaults(); }
+          function setAppFabStyle(style) { appFabStyle.value = style; saveDefaults(); }
+          function setAppTagStyle(style) { appTagStyle.value = style; appTagMenuOpen.value = false; saveDefaults(); }
+          function setAppLang(l) { appLang.value = l; saveDefaults(); }
+
+          loadDefaults();
+
+          // ---- Visor d'estadístiques ----
+          var statsLoading = Vue.ref(true);
+          var stats = Vue.ref(null);
+          var topUsers = Vue.ref([]);
+          var topUsersModalOpen = Vue.ref(false);
+          function userDisplay(u) {
+            var name = (u.profile && u.profile.userName) || (u.profile && u.profile.email) || "Usuari anònim";
+            var subParts = [];
+            if (u.profile && u.profile.userName && u.profile.email) subParts.push(u.profile.email);
+            var favCount = (u.favoritas && u.favoritas.length) || 0;
+            subParts.push(favCount === 1 ? "1 lliga" : favCount + " lligues");
+            if (u.lang) subParts.push(String(u.lang).toUpperCase());
+            if (u.streak) subParts.push("🔥 " + u.streak);
+            var unlockCount = (u.unlocks && u.unlocks.length) || 0;
+            if (unlockCount) subParts.push(unlockCount + (unlockCount === 1 ? " logro" : " logros"));
+            return { name: name, sub: subParts.join(" · ") };
+          }
+          function loadStats() {
+            statsLoading.value = true;
+            whenAdminDbReady(function (db) {
+              if (!db) { stats.value = null; topUsers.value = []; statsLoading.value = false; return; }
+              db.listUsers()
+                .then(function (users) {
+                  var today = new Date();
+                  function keyOf(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+                  var todayKey = keyOf(today);
+                  var dailyTotals = {};
+                  var days = [];
+                  for (var i = 6; i >= 0; i--) {
+                    var d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
+                    var k = keyOf(d);
+                    days.push(k);
+                    dailyTotals[k] = 0;
+                  }
+                  var totalVisits = 0, usersWithEmail = 0;
+                  users.forEach(function (u) {
+                    totalVisits += (u && u.visits) || 0;
+                    if (u && u.profile && u.profile.email) usersWithEmail++;
+                    var daily = (u && u.activity && u.activity.daily) || {};
+                    days.forEach(function (k) { if (daily[k]) dailyTotals[k] += daily[k]; });
+                  });
+                  var last7Days = days.map(function (k) { return { date: k, label: dayLabel(k, todayKey), count: dailyTotals[k] }; });
+                  var maxDay = Math.max.apply(null, last7Days.map(function (d) { return d.count; }).concat([1]));
+                  stats.value = {
+                    totalUsers: users.length,
+                    totalVisits: totalVisits,
+                    visitsToday: dailyTotals[todayKey] || 0,
+                    usersWithEmail: usersWithEmail,
+                    last7Days: last7Days,
+                    maxDay: maxDay
+                  };
+                  topUsers.value = users
+                    .slice()
+                    .sort(function (a, b) { return ((b && b.visits) || 0) - ((a && a.visits) || 0); })
+                    .slice(0, 25)
+                    .map(function (u) {
+                      var disp = userDisplay(u || {});
+                      return { id: u.__id || disp.name, name: disp.name, sub: disp.sub, visits: (u && u.visits) || 0 };
+                    });
+                })
+                .catch(function () { stats.value = null; topUsers.value = []; })
+                .then(function () { statsLoading.value = false; });
+            });
+          }
+          loadStats();
+          function openTopUsersModal() { topUsersModalOpen.value = true; }
+          function closeTopUsersModal() { topUsersModalOpen.value = false; }
+
+          // ---- Missatges d'usuaris (colección messages/, ver
+          // sendMessageToAdmin en firestore-sync.js). Sección propia, igual
+          // que "Escuts pendents", en vez de un modal aparte: así queda
+          // consultable en cualquier momento, no solo mientras hay nuevos. ----
+          var messages = Vue.ref([]);
+          var messagesLoading = Vue.ref(false);
+          var unreadMessagesCount = Vue.computed(function () {
+            return messages.value.filter(function (m) { return !m.read; }).length;
+          });
+          var messagesLoadError = Vue.ref(false);
+          var messagesLoadErrorMessage = Vue.ref(""); // texto del error real, visible en pantalla (sin depender de abrir la consola) — mismo patrón que pendingScanError/pendingScanErrorMessage
+          function loadMessages() {
+            messagesLoading.value = true;
+            messagesLoadError.value = false;
+            messagesLoadErrorMessage.value = "";
+            whenAdminDbReady(function (db) {
+              if (!db || typeof db.listMessages !== "function") {
+                messagesLoading.value = false;
+                messagesLoadError.value = true;
+                messagesLoadErrorMessage.value = "No s'ha pogut connectar amb Firestore (window.__adminDb no està llest).";
+                return;
+              }
+              db.listMessages()
+                .then(function (list) { messages.value = list; })
+                .catch(function (e) {
+                  var authInfo = (db.debugAuth && db.debugAuth()) || null;
+                  console.error("[Missatges] No s'han pogut carregar:", e, "| Estat d'autenticació:", authInfo);
+                  messagesLoadError.value = true;
+                  var authNote = authInfo && authInfo.signedIn
+                    ? " (sessió activa: " + (authInfo.email || authInfo.uid) + ", proveïdor: " + (authInfo.providerId || "desconegut") + ")"
+                    : " (cap sessió activa en aquest moment)";
+                  messagesLoadErrorMessage.value = String((e && e.message) || e) + authNote;
+                })
+                .then(function () { messagesLoading.value = false; });
+            });
+          }
+          loadMessages();
+          function scrollToMessages() {
+            sectionsOpen.messages = true;
+            Vue.nextTick(function () {
+              var el = document.getElementById("messages-section");
+              if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+            });
+          }
+          // Optimista (se marca al instante en pantalla) con reversión si la
+          // escritura falla — igual de barato que esperar la respuesta, y se
+          // nota mucho menos al hacer clic en varios mensajes seguidos.
+          function markMessageRead(m) {
+            if (!m || m.read) return;
+            m.read = true;
+            whenAdminDbReady(function (db) {
+              if (!db || typeof db.markMessageRead !== "function") return;
+              db.markMessageRead(m.id).catch(function (e) {
+                console.error("[Missatges] No s'ha pogut marcar com llegit:", e);
+                m.read = false;
+              });
+            });
+          }
+          function messageDate(m) {
+            var ms = m && m.createdAt && m.createdAt.toMillis ? m.createdAt.toMillis() : null;
+            if (!ms) return "";
+            return new Date(ms).toLocaleString("ca-ES", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+          }
+          // Agrupa los mensajes sueltos de "messages" en una conversación por
+          // usuario (mismo userId, o userEmail si por lo que sea no hay
+          // userId) — así varios mensajes de la misma persona se ven como un
+          // solo hilo en vez de filas repetidas con el mismo nombre.
+          var conversations = Vue.computed(function () {
+            var byUser = {};
+            var order = [];
+            messages.value.forEach(function (m) {
+              var key = m.userId || m.userEmail || m.id;
+              if (!byUser[key]) {
+                byUser[key] = { key: key, userName: m.userName || "", userEmail: m.userEmail || "", items: [], unreadCount: 0, lastAt: 0 };
+                order.push(key);
+              }
+              var c = byUser[key];
+              c.items.push(m);
+              if (!m.read) c.unreadCount++;
+              if (!c.userName && m.userName) c.userName = m.userName;
+              if (!c.userEmail && m.userEmail) c.userEmail = m.userEmail;
+              var ms = m.createdAt && m.createdAt.toMillis ? m.createdAt.toMillis() : 0;
+              if (ms > c.lastAt) c.lastAt = ms;
+            });
+            var list = order.map(function (k) { return byUser[k]; });
+            list.forEach(function (c) {
+              // Dentro de una conversación, orden cronológico (el más
+              // antiguo primero) — se lee de arriba abajo como un chat.
+              c.items.sort(function (a, b) {
+                var ta = a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0;
+                var tb = b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0;
+                return ta - tb;
+              });
+            });
+            list.sort(function (a, b) { return b.lastAt - a.lastAt; }); // conversaciones con actividad más reciente primero
+            return list;
+          });
+          var openConversationKey = Vue.ref(null);
+          function toggleConversation(c) {
+            if (openConversationKey.value === c.key) { openConversationKey.value = null; return; }
+            openConversationKey.value = c.key;
+            c.items.forEach(function (m) { if (!m.read) markMessageRead(m); });
+          }
+
+          // ---- Escuts pendents: equips sense escut a les ligues realment
+          // seguides (colección leagues/, ver registerFollowedLeague) ----
+          // La FCF no té un escut per a tots els clubs (error seu, no
+          // nostre — confirmat comparant amb la seva pròpia web). No cobrim
+          // totes les ligues que existeixen, només les que algun usuari ha
+          // afegit de veritat: per cadascuna es tornen a demanar els seus
+          // partits (el mateix endpoint que ja usa l'app pública, a través
+          // del mateix proxy) i es mira quins equips no porten escudo. El
+          // buscador de fcf.cat no funciona (JavaScript del costat client),
+          // així que aquí no s'automatitza cap cerca — només s'ofereixen
+          // enllaços per buscar-lo manualment i un camp per enganxar la URL.
+          var pendingEscudosLoading = Vue.ref(true);
+          var pendingEscudos = Vue.ref([]);
+          var pendingScanError = Vue.ref(false);
+          var pendingScanErrorMessage = Vue.ref(""); // texto del error real, visible en la propia pantalla (sin depender de que alguien abra la consola)
+          var pendingLeaguesCount = Vue.ref(null); // null = aún no se sabe; 0 = registro vacío (aviso distinto a "escaneado y sin pendientes")
+          var escudoOverridesAll = {}; // cache local del doc, per no tornar a demanar-lo en cada confirmació
+          function loadPendingEscudos() {
+            if (!ESCUDO_SEARCH_FEATURE_ENABLED) { pendingEscudosLoading.value = false; return; }
+            pendingEscudosLoading.value = true;
+            pendingScanError.value = false;
+            pendingScanErrorMessage.value = "";
+            whenAdminDbReady(function (db) {
+              if (!db) {
+                pendingEscudos.value = [];
+                pendingScanError.value = true;
+                pendingScanErrorMessage.value = "No s'ha pogut connectar amb Firestore (window.__adminDb no està llest).";
+                pendingEscudosLoading.value = false;
+                return;
+              }
+              withTimeout(Promise.all([db.listLeagues(), db.getEscudoOverrides()]), 12000, "llegir Firestore")
+                .then(function (results) {
+                  var leagues = results[0] || [];
+                  escudoOverridesAll = results[1] || {};
+                  pendingLeaguesCount.value = leagues.length;
+                  if (!leagues.length) { pendingEscudos.value = []; return null; }
+                  return Promise.all(leagues.map(function (league) {
+                    return fcfFetch("/partidos?grupId=" + encodeURIComponent(league.grupId))
+                      .then(function (data) { return { league: league, teams: extractTeamsFromPartidos(data || {}) }; })
+                      .catch(function (e) {
+                        console.error("[Escuts pendents] No s'ha pogut escanejar la lliga " + league.key + ":", e);
+                        return { league: league, teams: [] };
+                      });
+                  })).then(function (scanned) {
+                    var byTeam = {};
+                    var order = [];
+                    function addPending(key, name, label) {
+                      if (!key || escudoOverridesAll[key]) return;
+                      if (!byTeam[key]) { byTeam[key] = { key: key, name: name, leagues: [] }; order.push(key); }
+                      if (byTeam[key].leagues.indexOf(label) === -1) byTeam[key].leagues.push(label);
+                    }
+                    // La FCF no solo deja el campo vacío a veces: a veces trae
+                    // un nombre de archivo cuya imagen real está rota en su
+                    // servidor (su propia web cae entonces a un logo
+                    // genérico). Los equipos CON nombre de archivo se
+                    // apuntan aquí para comprobar en un segundo paso si la
+                    // imagen carga de verdad, en vez de fiarnos solo de que
+                    // el campo no esté vacío.
+                    var withEscudo = {};
+                    scanned.forEach(function (s) {
+                      var label = leagueLabelFor(s.league);
+                      s.teams.forEach(function (tm) {
+                        var key = normalizeTeamName(tm.name);
+                        if (!tm.escudo) { addPending(key, tm.name, label); return; }
+                        if (!key || escudoOverridesAll[key] || byTeam[key]) return;
+                        if (!withEscudo[key]) withEscudo[key] = { name: tm.name, url: ESCUDO_BASE + tm.escudo, labels: [] };
+                        if (withEscudo[key].labels.indexOf(label) === -1) withEscudo[key].labels.push(label);
+                      });
+                    });
+                    var toCheck = Object.keys(withEscudo);
+                    return Promise.all(toCheck.map(function (key) {
+                      return checkImageLoads(withEscudo[key].url).then(function (ok) {
+                        if (ok) return;
+                        var info = withEscudo[key];
+                        info.labels.forEach(function (label) { addPending(key, info.name, label); });
+                      });
+                    })).then(function () {
+                      pendingEscudos.value = order.map(function (k) { return byTeam[k]; })
+                        .sort(function (a, b) { return a.name.localeCompare(b.name); });
+                    });
+                  });
+                })
+                .catch(function (e) {
+                  console.error("[Escuts pendents] Escaneig fallit:", e);
+                  pendingEscudos.value = [];
+                  pendingScanError.value = true;
+                  pendingScanErrorMessage.value = String((e && e.message) || e);
+                })
+                .then(function () { pendingEscudosLoading.value = false; });
+            });
+          }
+          loadPendingEscudos();
+          function scrollToPendingEscudos() {
+            sectionsOpen.escudos = true;
+            Vue.nextTick(function () {
+              var el = document.getElementById("pending-escudos-section");
+              if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+            });
+          }
+
+          var escudoAssignOpenFor = Vue.ref(null); // key del equip (pendingEscudos) amb el panell d'assignació obert
+          var escudoUrlDraft = Vue.ref("");
+          function openEscudoAssignFor(p) {
+            if (escudoAssignOpenFor.value === p.key) { escudoAssignOpenFor.value = null; return; }
+            escudoAssignOpenFor.value = p.key;
+            escudoUrlDraft.value = "";
+          }
+          function confirmPendingEscudo() {
+            var key = escudoAssignOpenFor.value;
+            var url = (escudoUrlDraft.value || "").trim();
+            if (!key || !url) return;
+            whenAdminDbReady(function (db) {
+              if (!db) { toast("No s'ha pogut connectar amb Firestore"); return; }
+              db.saveEscudoOverride(key, url)
+                .then(function () {
+                  escudoOverridesAll[key] = url;
+                  pendingEscudos.value = pendingEscudos.value.filter(function (p) { return p.key !== key; });
+                  escudoAssignOpenFor.value = null;
+                  escudoUrlDraft.value = "";
+                  toast("Escut confirmat");
+                })
+                .catch(function () { toast("No s'ha pogut guardar l'escut"); });
+            });
+          }
+
+          // ---- Sistema de fidelització: catàleg de logros (racha + visites) ----
+          // Els logros en si (llindars, recompensa) viuen al codi (MILESTONES,
+          // igual que a app.js) — des d'aquí només es pot activar/desactivar
+          // cadascun, guardat a Firestore config/milestones. Un logro
+          // desactivat deixa de comptar per a usuaris nous, però no revoca el
+          // que ja s'hagi desbloquejat.
+          var milestonesLoading = Vue.ref(true);
+          var milestonesEnabled = Vue.reactive({});
+          MILESTONES.forEach(function (m) { milestonesEnabled[m.id] = true; });
+          function loadMilestonesConfig() {
+            milestonesLoading.value = true;
+            whenAdminDbReady(function (db) {
+              if (!db) { milestonesLoading.value = false; return; }
+              db.getMilestonesConfig()
+                .then(function (cfg) {
+                  if (cfg) MILESTONES.forEach(function (m) { if (typeof cfg[m.id] === "boolean") milestonesEnabled[m.id] = cfg[m.id]; });
+                })
+                .catch(function () {})
+                .then(function () { milestonesLoading.value = false; });
+            });
+          }
+          function toggleMilestone(id) {
+            milestonesEnabled[id] = !milestonesEnabled[id];
+            whenAdminDbReady(function (db) {
+              if (!db) { toast("No s'ha pogut connectar amb Firestore"); return; }
+              var payload = {};
+              payload[id] = milestonesEnabled[id];
+              db.saveMilestonesConfig(payload).then(function () { toast("Desat"); }).catch(function () { toast("No s'ha pogut desar"); });
+            });
+          }
+          loadMilestonesConfig();
+
+          // ---- Aparença pròpia del panell d'admin (independent dels valors
+          // per defecte de l'app, que es configuren a sota) ----
+          var UI_MODE_KEY = "admin_ui_mode";
+          var uiMode = Vue.ref(localStorage.getItem(UI_MODE_KEY) === "night" ? "night" : "day");
+          function applyUiMode() { document.documentElement.setAttribute("data-mode", uiMode.value); }
+          function toggleUiMode() {
+            uiMode.value = uiMode.value === "day" ? "night" : "day";
+            try { localStorage.setItem(UI_MODE_KEY, uiMode.value); } catch (e) {}
+            applyUiMode();
+          }
+          applyUiMode();
+
+          // ---- Editor de temes: pantalla completa, clic directe sobre la
+          // vista prèvia real. themeOverridesAll no es reactivo a propósito
+          // (nada del template lo recorre directamente); solo guarda el
+          // trabajo en curso hasta pulsar "Desa aquest tema". ----
+          var themeEditorOpen = Vue.ref(false);
+          var teTheme = Vue.ref("esmeralda");
+          var teMode = Vue.ref("day");
+          var themeOverridesAll = {};
+          var tokenEditorOpen = Vue.ref(false);
+          var editingToken = Vue.ref(null);
+          var editingHex6 = Vue.ref("#000000");
+          var editingOpacity = Vue.ref(100);
+          // Estat del selector de color propi (quadrat saturació/valor + tira
+          // de to), sempre sincronitzat amb editingHex6 en totes dues direccions.
+          var pickerHue = Vue.ref(0);
+          var pickerSat = Vue.ref(0);
+          var pickerVal = Vue.ref(0);
+          var presetColors = PRESET_COLORS;
+
+          function teComboKey() { return teTheme.value + "|" + teMode.value; }
+          function tokenMeta(tokenId) { return TOKEN_META[tokenId] || { label: tokenId || "", sub: "" }; }
+
+          function applyTeCombo() {
+            var root = document.documentElement;
+            root.setAttribute("data-theme", teTheme.value);
+            root.setAttribute("data-mode", teMode.value);
+            THEME_TOKENS.forEach(function (t) { root.style.removeProperty(t); });
+            var saved = themeOverridesAll[teComboKey()] || {};
+            Object.keys(saved).forEach(function (t) { root.style.setProperty(t, saved[t]); });
+          }
+          function setTeTheme(id) { teTheme.value = id; applyTeCombo(); }
+          function setTeMode(id) { teMode.value = id; applyTeCombo(); }
+
+          function loadThemeOverridesAll() {
+            whenAdminDbReady(function (db) {
+              if (!db) return;
+              db.getThemeOverrides().then(function (data) {
+                themeOverridesAll = data || {};
+                if (themeEditorOpen.value) applyTeCombo();
+              }).catch(function () {});
+            });
+          }
+          function openThemeEditor() {
+            themeEditorOpen.value = true;
+            loadThemeOverridesAll();
+            applyTeCombo();
+          }
+
+          // ---- Disposició de la Classificació (config/standingsLayout):
+          // "block" (bloc únic semitransparent, com abans) o "gapped" (cada
+          // fila solta, amb un buit entre elles per on s'insinua l'escut de
+          // fons) — es va decidir provant dos prototips amb l'usuari. Es
+          // guarda igual per a tothom (com els retocs de tema), no és una
+          // preferència de cada usuari. ----
+          var standingsStyle = Vue.ref("gapped");
+          var standingsGap = Vue.ref(3);
+          var standingsLayoutLoading = Vue.ref(true);
+          function loadStandingsLayout() {
+            standingsLayoutLoading.value = true;
+            whenAdminDbReady(function (db) {
+              if (!db) { standingsLayoutLoading.value = false; return; }
+              db.getStandingsLayout()
+                .then(function (data) {
+                  if (data && (data.style === "block" || data.style === "gapped")) standingsStyle.value = data.style;
+                  if (data && typeof data.gap === "number") standingsGap.value = data.gap;
+                })
+                .catch(function () {})
+                .then(function () { standingsLayoutLoading.value = false; });
+            });
+          }
+          loadStandingsLayout();
+          function saveStandingsLayout() {
+            whenAdminDbReady(function (db) {
+              if (!db) return;
+              db.saveStandingsLayout({ style: standingsStyle.value, gap: standingsGap.value }).then(function () {
+                toast("Disposició de la classificació desada");
+              }).catch(function (e) { console.error("[Classificació] No s'ha pogut desar:", e); });
+            });
+          }
+          function setStandingsStyle(style) {
+            standingsStyle.value = style;
+            saveStandingsLayout();
+          }
+          function onStandingsGapInput(v) { standingsGap.value = Math.max(0, Math.min(20, Number(v) || 0)); }
+          function commitStandingsGap() { saveStandingsLayout(); }
+          function closeThemeEditor() {
+            themeEditorOpen.value = false;
+            THEME_TOKENS.forEach(function (t) { document.documentElement.style.removeProperty(t); });
+            document.documentElement.setAttribute("data-theme", "esmeralda");
+            applyUiMode();
+          }
+
+          function teCurrentHex(tokenId) {
+            var saved = (themeOverridesAll[teComboKey()] || {})[tokenId];
+            if (saved) return saved;
+            return colorToHex(getComputedStyle(document.documentElement).getPropertyValue(tokenId).trim());
+          }
+          function syncPickerFromHex() {
+            var hsv = hexToHsv(editingHex6.value);
+            pickerHue.value = hsv.h;
+            pickerSat.value = hsv.s;
+            pickerVal.value = hsv.v;
+          }
+          function openTokenEditor(tokenId) {
+            editingToken.value = tokenId;
+            var parsed = splitHex8(teCurrentHex(tokenId));
+            editingHex6.value = parsed.hex6;
+            editingOpacity.value = parsed.opacityPct;
+            syncPickerFromHex();
+            tokenEditorOpen.value = true;
+          }
+          function applyTeEditingLive() {
+            document.documentElement.style.setProperty(editingToken.value, combineHex(editingHex6.value, editingOpacity.value));
+          }
+          function onTeOpacityInput(pct) { editingOpacity.value = Number(pct); applyTeEditingLive(); }
+          function onTeHexInput(hex) {
+            var parsed = splitHex8(hex);
+            editingHex6.value = parsed.hex6;
+            editingOpacity.value = parsed.opacityPct;
+            syncPickerFromHex();
+            applyTeEditingLive();
+          }
+
+          // ---- Quadrat saturació/valor + tira de to: arrossegar amb el dit
+          // o el ratolí sense sortir mai del modal (res de paleta del SO). ----
+          function hueHex() { return hsvToHex(pickerHue.value, 100, 100); }
+          function updateFromSv(e) {
+            var rect = e.currentTarget.getBoundingClientRect();
+            var x = Math.min(rect.width, Math.max(0, e.clientX - rect.left));
+            var y = Math.min(rect.height, Math.max(0, e.clientY - rect.top));
+            pickerSat.value = rect.width ? (x / rect.width) * 100 : 0;
+            pickerVal.value = rect.height ? 100 - (y / rect.height) * 100 : 0;
+            editingHex6.value = hsvToHex(pickerHue.value, pickerSat.value, pickerVal.value);
+            applyTeEditingLive();
+          }
+          function onSvPointerDown(e) {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            updateFromSv(e);
+          }
+          function onSvPointerMove(e) {
+            if ((e.buttons & 1) !== 1) return;
+            updateFromSv(e);
+          }
+          function updateFromHue(e) {
+            var rect = e.currentTarget.getBoundingClientRect();
+            var x = Math.min(rect.width, Math.max(0, e.clientX - rect.left));
+            pickerHue.value = rect.width ? (x / rect.width) * 360 : 0;
+            editingHex6.value = hsvToHex(pickerHue.value, pickerSat.value, pickerVal.value);
+            applyTeEditingLive();
+          }
+          function onHuePointerDown(e) {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            updateFromHue(e);
+          }
+          function onHuePointerMove(e) {
+            if ((e.buttons & 1) !== 1) return;
+            updateFromHue(e);
+          }
+          function pickPreset(hex6) {
+            editingHex6.value = hex6.toUpperCase();
+            syncPickerFromHex();
+            applyTeEditingLive();
+          }
+          function closeTokenEditor() {
+            if (editingToken.value) {
+              var combo = teComboKey();
+              if (!themeOverridesAll[combo]) themeOverridesAll[combo] = {};
+              themeOverridesAll[combo][editingToken.value] = combineHex(editingHex6.value, editingOpacity.value);
+            }
+            tokenEditorOpen.value = false;
+            editingToken.value = null;
+          }
+          function resetTeToken() {
+            var combo = teComboKey();
+            if (themeOverridesAll[combo]) delete themeOverridesAll[combo][editingToken.value];
+            document.documentElement.style.removeProperty(editingToken.value);
+            tokenEditorOpen.value = false;
+            editingToken.value = null;
+          }
+          function saveThemeCombo() {
+            whenAdminDbReady(function (db) {
+              if (!db) { toast("No s'ha pogut connectar amb Firestore"); return; }
+              var combo = teComboKey();
+              var payload = {};
+              payload[combo] = themeOverridesAll[combo] || {};
+              db.saveThemeOverrides(payload).then(function () { toast("Tema desat — ja es veu a l'app"); }).catch(function () { toast("No s'ha pogut desar"); });
+            });
+          }
+
+          function onLogout() {
+            if (window.__adminSignOut) window.__adminSignOut();
+            else window.location.href = "./admin-login.html";
+          }
+
+          return {
+            themes: THEMES, onLogout: onLogout,
+            fontFamilies: FONT_FAMILIES, fontSizes: FONT_SIZES,
+            defaultsLoading: defaultsLoading,
+            appThemeId: appThemeId, appMode: appMode, appFontFamilyId: appFontFamilyId, appFontSizeId: appFontSizeId,
+            appNavStyle: appNavStyle, appFabStyle: appFabStyle, appTagStyle: appTagStyle, appLang: appLang,
+            appThemeMenuOpen: appThemeMenuOpen, appFontMenuOpen: appFontMenuOpen, appTagMenuOpen: appTagMenuOpen,
+            setAppTheme: setAppTheme, setAppMode: setAppMode, setAppFontFamily: setAppFontFamily,
+            setAppFontSize: setAppFontSize, setAppNavStyle: setAppNavStyle, setAppFabStyle: setAppFabStyle,
+            setAppTagStyle: setAppTagStyle, setAppLang: setAppLang,
+            statsLoading: statsLoading, stats: stats, loadStats: loadStats,
+            topUsers: topUsers, topUsersModalOpen: topUsersModalOpen,
+            openTopUsersModal: openTopUsersModal, closeTopUsersModal: closeTopUsersModal,
+            messages: messages, messagesLoading: messagesLoading,
+            messagesLoadError: messagesLoadError, messagesLoadErrorMessage: messagesLoadErrorMessage,
+            unreadMessagesCount: unreadMessagesCount, scrollToMessages: scrollToMessages,
+            markMessageRead: markMessageRead, messageDate: messageDate,
+            conversations: conversations, openConversationKey: openConversationKey, toggleConversation: toggleConversation,
+            sectionsOpen: sectionsOpen, toggleSection: toggleSection,
+            escudoSearchFeatureEnabled: ESCUDO_SEARCH_FEATURE_ENABLED,
+            pendingEscudosLoading: pendingEscudosLoading, pendingEscudos: pendingEscudos, pendingScanError: pendingScanError,
+            pendingScanErrorMessage: pendingScanErrorMessage, pendingLeaguesCount: pendingLeaguesCount,
+            escudoAssignOpenFor: escudoAssignOpenFor, escudoUrlDraft: escudoUrlDraft,
+            openEscudoAssignFor: openEscudoAssignFor, confirmPendingEscudo: confirmPendingEscudo,
+            loadPendingEscudos: loadPendingEscudos, scrollToPendingEscudos: scrollToPendingEscudos,
+            googleImagesSearchUrl: googleImagesSearchUrl, fcfClubsSearchUrl: fcfClubsSearchUrl,
+            uiMode: uiMode, toggleUiMode: toggleUiMode,
+            milestones: MILESTONES, milestonesLoading: milestonesLoading, milestonesEnabled: milestonesEnabled,
+            toggleMilestone: toggleMilestone, rewardLabel: rewardLabel, progressLabel: progressLabel,
+            themeEditorOpen: themeEditorOpen, teTheme: teTheme, teMode: teMode,
+            openThemeEditor: openThemeEditor, closeThemeEditor: closeThemeEditor,
+            standingsStyle: standingsStyle, standingsGap: standingsGap, standingsLayoutLoading: standingsLayoutLoading,
+            setStandingsStyle: setStandingsStyle, onStandingsGapInput: onStandingsGapInput, commitStandingsGap: commitStandingsGap,
+            setTeTheme: setTeTheme, setTeMode: setTeMode,
+            tokenEditorOpen: tokenEditorOpen, editingToken: editingToken,
+            editingHex6: editingHex6, editingOpacity: editingOpacity,
+            tokenMeta: tokenMeta, openTokenEditor: openTokenEditor,
+            onTeOpacityInput: onTeOpacityInput, onTeHexInput: onTeHexInput,
+            closeTokenEditor: closeTokenEditor, resetTeToken: resetTeToken, saveThemeCombo: saveThemeCombo,
+            combineHex: combineHex,
+            pickerHue: pickerHue, pickerSat: pickerSat, pickerVal: pickerVal, presetColors: presetColors,
+            hueHex: hueHex, onSvPointerDown: onSvPointerDown, onSvPointerMove: onSvPointerMove,
+            onHuePointerDown: onHuePointerDown, onHuePointerMove: onHuePointerMove, pickPreset: pickPreset
+          };
+        }
+      }).mount("#admin-app");
+    })();
+  </script>
+</body>
+</html>

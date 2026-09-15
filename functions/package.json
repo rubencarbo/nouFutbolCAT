@@ -1,0 +1,11 @@
+{
+  "name": "functions",
+  "description": "Proxy CORS propio para la API de fcf.cat (nouFutbolCAT)",
+  "engines": { "node": "20" },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-functions": "^5.0.0",
+    "node-html-parser": "^9.0.4"
+  },
+  "private": true
+}

@@ -1,0 +1,2583 @@
+/**
+ * NouFutbolCAT — app.js
+ */
+(function () {
+  "use strict";
+  if (typeof Vue === "undefined") {
+    document.body.innerHTML = "<p style='padding:2rem;font-family:sans-serif'>Error: Vue no cargado.</p>";
+    return;
+  }
+
+  var STORAGE_KEY = "newfutbolcat_user";
+  var PREFS_KEY = "newfutbolcat_prefs";
+  var VISITS_KEY = "newfutbolcat_visits"; // contador de visitas totales a la web
+  var ACTIVITY_KEY = "newfutbolcat_activity"; // registro de actividad: visitas por día y pestañas vistas en cada visita
+  var ONBOARDED_KEY = "newfutbolcat_onboarded"; // si ya se mostró el modal de bienvenida alguna vez
+  var STREAK_KEY = "newfutbolcat_streak"; // racha actual de días consecutivos con visita
+  var UNLOCKS_KEY = "newfutbolcat_unlocks"; // ids de MILESTONES ya desbloqueados
+  var INSTALL_DISMISS_KEY = "newfutbolcat_install_dismissed"; // el usuario cerró el banner de instalación o ya instaló
+  var INSTALL_BANNER_MIN_VISITS = 3; // no se ofrece en la primera visita — mejor conversión si ya hay interés real
+  var ESCUDO_DISMISS_KEY = "newfutbolcat_escudo_dismiss"; // {equipoNormalizado: nº de visita en que se cerró "Ara no"}
+  var ESCUDO_REPROMPT_VISITS = 5; // visitas que deben pasar tras un "Ara no" antes de volver a ofrecer el buscador
+  var ESCUDO_WATCH_KEY = "newfutbolcat_escudo_watch"; // {leagueKey: true} — ligas con favorito sin escudo, pendientes de que el admin lo arregle
+  var ESCUDO_BADGE_KEY = "newfutbolcat_escudo_badge_unseen"; // "1" mientras haya un aviso de escudo recién encontrado sin ver
+  // Interruptor general del buscador de escudos (fcf.cat/ca/clubs): el
+  // scraping de esa página aún no funciona de forma fiable en producción, así
+  // que de momento se deja apagado — la app sigue funcionando con normalidad
+  // (incluido leer cualquier escudo ya guardado a mano en
+  // config/escudoOverrides), solo no se le ofrece al usuario el modal de
+  // búsqueda. Cambiar a "true" en cuanto el buscador esté arreglado.
+  var ESCUDO_SEARCH_FEATURE_ENABLED = false;
+
+  /** ¿El navegador ya está corriendo como app instalada (standalone)? Sirve
+   *  para ocultar todo lo relacionado con instalación sin más comprobación. */
+  function isStandaloneDisplay() {
+    return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
+  }
+  /** iOS no dispara nunca "beforeinstallprompt" (ni Safari ni ningún otro
+   *  navegador ahí, todos usan WebKit) — es la única forma de saber que hay
+   *  que enseñar los pasos manuales en vez de un botón de instalación real.
+   *  El iPad en iPadOS 13+ se anuncia como "MacIntel" con pantalla táctil,
+   *  de ahí la segunda comprobación. */
+  function isIOSDevice() {
+    var ua = window.navigator.userAgent || window.navigator.vendor || "";
+    var isIOSUA = /iPad|iPhone|iPod/.test(ua);
+    var isIPadOS13 = window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1;
+    return isIOSUA || isIPadOS13;
+  }
+  var FCF_BASE = "https://www.fcf.cat/api/competition";
+  var FCF_ACTA = "https://www.fcf.cat/api/acta/";
+  var ESCUDO_BASE = "https://files.fcf.cat/escudos/clubes/escudos/";
+
+  var ALLOWED_SEASONS = { "21": true, "22": true }; // 2025-26, 2026-27
+  var DISC_ORDER = ["19308237", "19308233", "19308235", "19308236"]; // Femení, 11, 7, Sala
+  var COMP_EXCLUDE = /\b(COPA|PROMOCI[OÓ]|TORNEIG|CAMPIONAT|MEMORIAL)\b/i;
+  var FEMENI_DISC_ID = "19308237";
+  // Competiciones que no queremos listar al seguir fútbol femení (comparado
+  // sobre el nombre ya normalizado: minúsculas y sin acentos).
+  var FEMENI_COMP_EXCLUDE = /futbol\s*platja|fase\s*final\s*fp|segona\s*fase|femen[ií]\s*7\s*tarragona/;
+  // En 11 / 7 / Sala, las competiciones de categoría "Ascens" se agrupan al
+  // final del selector en vez de mezclarse con el resto.
+  var ASCENS_MATCH = /ascens/;
+
+  /** 4 temas de acento, cada uno independiente del modo día/tarde/noche (ese modo
+   *  se controla aparte, con "mode"). Colores calmados y con la
+   *  saturación suficiente para que el texto blanco de los botones siempre
+   *  contraste bien; el resto de la paleta de cada tema se deriva de "accent"
+   *  en estilos.css mediante color-mix(), así que solo hace falta un color
+   *  por tema para que todo salga armonioso. */
+  var THEMES = [
+    { id: "esmeralda", label: "Esmeralda", accent: "#3F7D5C" },
+    { id: "indigo", label: "Índigo", accent: "#5B5FA8" },
+    { id: "terracota", label: "Terracota", accent: "#A8563C" },
+    { id: "petroleo", label: "Petróleo", accent: "#0E8F8F" },
+    { id: "vino", label: "Vino", accent: "#8B3552" },
+    { id: "rosa", label: "Oro Rosa", accent: "#C77B85" }
+  ];
+
+  /** Tipografías disponibles (independientes del tema de color) y escalas de
+   *  tamaño de letra. Todo el CSS usa var(--font-family)/var(--font-scale),
+   *  así que cambiar cualquiera de las dos se aplica a toda la app al vuelo. */
+  var FONT_FAMILIES = [
+    { id: "inter", label: "Inter", stack: '"Inter", system-ui, -apple-system, sans-serif' },
+    { id: "poppins", label: "Poppins", stack: '"Poppins", system-ui, -apple-system, sans-serif' },
+    { id: "manrope", label: "Manrope", stack: '"Manrope", system-ui, -apple-system, sans-serif' },
+    { id: "sora", label: "Sora", stack: '"Sora", system-ui, -apple-system, sans-serif' },
+    { id: "dmsans", label: "DM Sans", stack: '"DM Sans", system-ui, -apple-system, sans-serif' },
+    { id: "outfit", label: "Outfit", stack: '"Outfit", system-ui, -apple-system, sans-serif' },
+    { id: "jakarta", label: "Plus Jakarta Sans", stack: '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif' },
+    { id: "spacegrotesk", label: "Space Grotesk", stack: '"Space Grotesk", system-ui, -apple-system, sans-serif' },
+    { id: "urbanist", label: "Urbanist", stack: '"Urbanist", system-ui, -apple-system, sans-serif' },
+    { id: "worksans", label: "Work Sans", stack: '"Work Sans", system-ui, -apple-system, sans-serif' }
+  ];
+  var FONT_SIZES = [
+    { id: "s", label: "S", scale: 0.92 },
+    { id: "m", label: "M", scale: 1 },
+    { id: "l", label: "L", scale: 1.08 },
+    { id: "xl", label: "XL", scale: 1.16 }
+  ];
+
+  /** Sistema de fidelización: catálogo de "logros" que se desbloquean por
+   *  racha de SEMANAS consecutivas con visita o por visitas totales. Cada
+   *  recompensa reutiliza una opción de personalización que YA existe (tema,
+   *  tagStyle, fabStyle) — no hay assets nuevos que mantener.
+   *  ¿Por qué semanas y no días? El fútbol se juega sobre todo en fin de
+   *  semana (aunque algunas categorías de 7/Sala también entre semana), así
+   *  que pedir una visita CADA día para no romper la racha no encaja con
+   *  cómo se usa una app de resultados — se entra sobre todo cuando hay
+   *  jornada. Una racha de "semanas seguidas con al menos una visita" premia
+   *  la constancia real sin exigir entrar a diario. No se usan las fechas
+   *  exactas de cada jornada (varían por competición y categoría, y un mismo
+   *  usuario puede seguir varias ligas a la vez) — la semana natural es una
+   *  aproximación uniforme que sirve para cualquier liga que se siga.
+   *  Visible en la app pública solo a partir de la 5ª visita total (ver
+   *  loyaltyUnlocked más abajo) — antes de eso no se muestra nada, para no
+   *  saturar a alguien que todavía está conociendo la app.
+   *  El admin puede desactivar un logro del catálogo desde config/milestones
+   *  en Firestore (ver admin.html), pero la lista de logros en sí vive aquí,
+   *  igual que THEMES/FONT_FAMILIES. */
+  var MILESTONES = [
+    { id: "streak_3", type: "streak", threshold: 3, kind: "tagStyle", value: "numbers", icon: "🔥" },
+    { id: "streak_6", type: "streak", threshold: 6, kind: "theme", value: "petroleo", icon: "🔥" },
+    { id: "streak_10", type: "streak", threshold: 10, kind: "fabStyle", value: "tint", icon: "🔥" },
+    { id: "visits_10", type: "visits", threshold: 10, kind: "tagStyle", value: "symbols", icon: "⚽" },
+    { id: "visits_25", type: "visits", threshold: 25, kind: "theme", value: "vino", icon: "⚽" },
+    { id: "visits_50", type: "visits", threshold: 50, kind: "theme", value: "rosa", icon: "🏆" }
+  ];
+  var LOYALTY_REVEAL_VISITS = 5; // a partir de esta visita se muestra la sección en Ajustes
+
+  var i18n = {
+    es: {
+      appName: "NouFutbolCAT", loading: "Cargando…", config: "Ajustes",
+      email: "Tu email", emailPlaceholder: "ejemplo@email.com",
+      close: "Cerrar", exit: "Salir", addLeague: "Añadir liga", remove: "Eliminar",
+      favorites: "Ligas que sigues", maxFavorites: "Máximo 5 ligas",
+      noFavorites: "Aún no tienes ligas. Añade al menos una.",
+      season: "Temporada", discipline: "Disciplina", competition: "Competición", group: "Grupo",
+      select: "Selecciona…", language: "Idioma", theme: "Tema",
+      appearanceMode: "Aspecto", modeDay: "Día", modeEvening: "Tarde", modeNight: "Noche",
+      modeDayHint: "Interfaz clara", modeEveningHint: "Tono intermedio, suave y agradable", modeNightHint: "Interfaz oscura",
+      fontFamily: "Tipografía", fontSize: "Tamaño de letra",
+      navStyle: "Barra de navegación", navStylePill: "Píldora", navStyleNotch: "Recorte",
+      navStyleHint: "Elige cómo se ve la barra inferior", switchLeague: "Cambiar de liga", clearField: "Borrar",
+      personalization: "Personalización",
+      groupColor: "Color", groupFont: "Letra", groupNav: "Navegación", groupMode: "Modo",
+      dataSection: "Datos",
+      fabStyle: "Botón central", fabStyleHint: "Solo visible con la barra en modo Recorte",
+      fabStyleGlass: "Cristal esmerilado", fabStyleWater: "Agua en movimiento", fabStyleTint: "Desenfoque con tinte",
+      tagStyle: "Identificador de liga", tagStyleHint: "Cómo distinguir cada liga que sigues, además del color",
+      tagStyleLetters: "Letras", tagStyleNumbers: "Números", tagStyleSymbols: "Símbolos",
+      favTeam: "Equipo favorito", favTeamPlaceholder: "Ej: Ribes, C.D.",
+      favTeamHint: "Se resaltará en la clasificación y los resultados de esta liga",
+      favWallpaper: "Fondo de pantalla con su escudo", favWallpaperHint: "Se usa el escudo del favorito de la liga que tengas abierta (o el de la primera liga con favorito, si esa no tiene)",
+      favWallpaperNoEscudo: "Activado, pero de momento no hemos encontrado ningún escudo que usar",
+      wallpaperOpacity: "Transparencia del escudo",
+      standings: "Clasificación", results: "Resultados", scorers: "Goleadores", calendar: "Calendario",
+      pos: "Pos", team: "Equipo", played: "PJ", won: "PG", drawn: "PE", lost: "PP",
+      gf: "GF", ga: "GC", gd: "DG", pts: "Pts", matchday: "Jornada",
+      noData: "Sin datos disponibles", noMatches: "No hay partidos en esta jornada",
+      noScorers: "Aún no tenemos datos de goleadores conectados para esta competición",
+      settingsHint: "Email, apariencia y hasta 5 ligas favoritas",
+      splashTagline: "Resultados y estadísticas en directo", openSettings: "Ajustes",
+      required: "Completa temporada, disciplina, competición y grupo",
+      invalidEmail: "Email no válido", alreadyAdded: "Esta liga ya está en favoritos", vs: "vs",
+      shareLeague: "Comparte esta liga", shareLeagueText: "Te invito a seguir esta liga conmigo en NouFutbolCAT:",
+      shareLinkCopied: "¡Enlace copiado! Ya lo puedes enviar.",
+      shareLinkError: "No se ha podido generar el enlace. Inténtalo de nuevo en un momento.",
+      acta: "Acta del partido", teamSheet: "Ficha del equipo", fieldInfo: "Campo de juego",
+      form: "Forma", last5: "Últimos partidos", clickResultHint: "Toca para ver el acta",
+      goals: "Goles", cards: "Tarjetas", timeline: "Cronología",
+      lineups: "Alineaciones", substitutes: "Suplentes", captain: "Capitán", goalkeeper: "Portero",
+      referees: "Árbitros", openMaps: "Abrir en mapas", notAvailable: "No disponible",
+      mapNotAvailable: "No tenemos la ubicación exacta de este campo",
+      home: "Local", away: "Visitante", noEvents: "Sin eventos registrados", venue: "Campo",
+      points: "Puntos", formDetail: "Últimos resultados", clickResult: "Toca un resultado para ver el acta",
+      confirmDelete: "¿Eliminar esta liga?", confirmDeleteHint: "Se quitará de tus favoritas.",
+      cancel: "Cancelar", editAlias: "Editar alias", aliasPlaceholder: "Ej: Liga Hector Cubelles",
+      saveAlias: "Guardar alias", skip: "Omitir",
+      aliasModalTitle: "¡Liga añadida!", aliasModalHint: "Ponle un nombre corto para reconocerla fácilmente (opcional)",
+      username: "Nombre de usuario", usernameHint: "Así te verán en comentarios y quinielas",
+      save: "Guardar", editName: "Editar", followedCount: "activas",
+      champions: "Champions", europa: "Europa", relegation: "Descenso",
+      yourTeam: "Tu equipo", matchOfYourTeam: "Partido de tu equipo", final: "FINAL", scheduled: "Programado",
+      restOfMatches: "Resto de partidos",
+      welcomeTitle: "¡Bienvenido a nouFutbolCAT!", welcomeSubtitle: "Antes de empezar",
+      welcomeBody: "Si quieres, escribe tu nombre y email para personalizar la app — es totalmente opcional. Después añade al menos una liga para seguir sus resultados; una vez añadida, podrás marcar tu equipo favorito y poner su escudo como fondo de pantalla.",
+      welcomeNamePlaceholder: "Tu nombre (opcional)", welcomeStart: "Empezar",
+      forceReload: "Actualizar datos de la FCF", forceReloadHint: "Vuelve a consultar la web de la FCF por si los datos han cambiado",
+      syncStatusLabel: "Copia en la nube", syncStatusOk: "Al día", syncStatusError: "No se pudo guardar",
+      syncStatusDisabled: "Desactivada", syncStatusIdle: "Aún no se ha comprobado",
+      installBannerTitle: "Instala la app", installBannerBody: "Es opcional, pero mejora especialmente la experiencia visual y de navegación: pantalla completa, sin la barra del navegador.",
+      installBannerCta: "Instalar", installBannerDismiss: "Ahora no",
+      installSettingsTitle: "Instala la app", installSettingsHint: "Acceso directo desde la pantalla de inicio, a pantalla completa",
+      installSettingsHintIOS: "Te explicamos cómo añadirla a la pantalla de inicio en 3 pasos",
+      iosModalTitle: "Instala la app en tu iPhone/iPad",
+      iosModalNote: "Es opcional, pero mejora especialmente la experiencia visual y de navegación: pantalla completa, sin la barra del navegador.",
+      iosStep1: "Toca el icono Compartir en la barra de Safari", iosStep2: "Desplázate y toca «Añadir a pantalla de inicio»",
+      iosStep3: "Toca «Añadir» en la esquina superior derecha", iosModalClose: "Entendido",
+      escudoMissingTitle: "Escudo no encontrado", escudoMissingBody: "La Federación Catalana no tiene el escudo de tu equipo preferido.",
+      escudoMissingAsk: "¿Quieres buscarlo tú mismo?", escudoSearchNow: "Sí, buscar", escudoSearchLater: "Ahora no",
+      escudoSearchResultsTitle: "Elige el escudo correcto", escudoSearchLoading: "Buscando…",
+      escudoSearchEmpty: "No se ha encontrado ningún resultado para ese nombre.",
+      escudoSearchErrorMsg: "No se ha podido completar la búsqueda. Vuelve a intentarlo más tarde.",
+      escudoSearchClose: "Cerrar",
+      contactAdmin: "Contactar con nosotros", contactAdminHint: "¿Algo no funciona bien, o tienes una sugerencia?",
+      contactModalTitle: "Envíanos un mensaje", contactModalHint: "Lo leeremos y, si hace falta, te responderemos al email que tengas puesto en tu perfil.",
+      contactPlaceholder: "Escribe aquí tu mensaje…", contactSend: "Enviar mensaje",
+      contactSent: "¡Gracias! Hemos recibido tu mensaje.", contactError: "No se ha podido enviar. Inténtalo de nuevo en un momento.",
+      restoredFromCloud: "¡Hemos recuperado tus ligas guardadas! Ya puedes seguir donde lo dejaste.",
+      contactEmpty: "Escribe algo antes de enviarlo"
+    },
+    cat: {
+      appName: "NouFutbolCAT", loading: "Carregant…", config: "Ajustos",
+      email: "El teu email", emailPlaceholder: "exemple@email.com",
+      close: "Tancar", exit: "Sortir", addLeague: "Afegir lliga", remove: "Eliminar",
+      favorites: "Lligues que segueixes", maxFavorites: "Màxim 5 lligues",
+      noFavorites: "Encara no tens lligues. Afegeix-ne almenys una.",
+      season: "Temporada", discipline: "Disciplina", competition: "Competició", group: "Grup",
+      select: "Selecciona…", language: "Idioma", theme: "Tema",
+      appearanceMode: "Aspecte", modeDay: "Dia", modeEvening: "Tarda", modeNight: "Nit",
+      modeDayHint: "Interfície clara", modeEveningHint: "To intermedi, suau i agradable", modeNightHint: "Interfície fosca",
+      fontFamily: "Tipografia", fontSize: "Mida de lletra",
+      navStyle: "Barra de navegació", navStylePill: "Píndola", navStyleNotch: "Retall",
+      navStyleHint: "Tria com es veu la barra inferior", switchLeague: "Canviar de lliga", clearField: "Esborrar",
+      personalization: "Personalització",
+      groupColor: "Color", groupFont: "Lletra", groupNav: "Navegació", groupMode: "Mode",
+      dataSection: "Dades",
+      fabStyle: "Botó central", fabStyleHint: "Només visible amb la barra en mode Retall",
+      fabStyleGlass: "Vidre esmerilat", fabStyleWater: "Aigua en moviment", fabStyleTint: "Desenfocament amb tint",
+      tagStyle: "Identificador de lliga", tagStyleHint: "Com distingir cada lliga que segueixes, a més del color",
+      tagStyleLetters: "Lletres", tagStyleNumbers: "Números", tagStyleSymbols: "Símbols",
+      favTeam: "Equip preferit", favTeamPlaceholder: "Ex: Ribes, C.D.",
+      favTeamHint: "Es destacarà a la classificació i als resultats d'aquesta lliga",
+      favWallpaper: "Fons de pantalla amb el seu escut", favWallpaperHint: "S'usa l'escut del preferit de la lliga que tinguis oberta (o el de la primera lliga amb preferit, si aquesta no en té)",
+      favWallpaperNoEscudo: "Activat, però de moment no hem trobat cap escut per fer servir",
+      wallpaperOpacity: "Transparència de l'escut",
+      standings: "Classificació", results: "Resultats", scorers: "Golejadors", calendar: "Calendari",
+      pos: "Pos", team: "Equip", played: "PJ", won: "PG", drawn: "PE", lost: "PP",
+      gf: "GF", ga: "GC", gd: "DG", pts: "Pts", matchday: "Jornada",
+      noData: "Sense dades disponibles", noMatches: "No hi ha partits en aquesta jornada",
+      noScorers: "Encara no tenim dades de golejadors connectades per a aquesta competició",
+      settingsHint: "Email, aparença i fins a 5 lligues preferides",
+      splashTagline: "Resultats i estadístiques en directe", openSettings: "Ajustos",
+      required: "Completa temporada, disciplina, competició i grup",
+      invalidEmail: "Email no vàlid", alreadyAdded: "Aquesta lliga ja és a preferits", vs: "vs",
+      shareLeague: "Comparteix aquesta lliga", shareLeagueText: "Et convido a seguir aquesta lliga amb mi a NouFutbolCAT:",
+      shareLinkCopied: "Enllaç copiat! Ja el pots enviar.",
+      shareLinkError: "No s'ha pogut generar l'enllaç. Torna-ho a provar d'aquí un moment.",
+      acta: "Acta del partit", teamSheet: "Fitxa de l'equip", fieldInfo: "Camp de joc",
+      form: "Forma", last5: "Últims partits", clickResultHint: "Toca per veure l'acta",
+      goals: "Gols", cards: "Targetes", timeline: "Cronologia",
+      lineups: "Alineacions", substitutes: "Suplents", captain: "Capità", goalkeeper: "Porter",
+      referees: "Àrbitres", openMaps: "Obrir als mapes", notAvailable: "No disponible",
+      mapNotAvailable: "No tenim la ubicació exacta d'aquest camp",
+      home: "Local", away: "Visitant", noEvents: "Sense esdeveniments registrats", venue: "Camp",
+      points: "Punts", formDetail: "Últims resultats", clickResult: "Toca un resultat per veure l'acta",
+      confirmDelete: "Eliminar aquesta lliga?", confirmDeleteHint: "Es traurà de les teves preferides.",
+      cancel: "Cancel·lar", editAlias: "Editar àlies", aliasPlaceholder: "Ex: Lliga Hector Cubelles",
+      saveAlias: "Desar àlies", skip: "Ometre",
+      aliasModalTitle: "Lliga afegida!", aliasModalHint: "Posa-li un nom curt per reconèixer-la fàcilment (opcional)",
+      username: "Nom d'usuari", usernameHint: "Així et veuran en comentaris i travesses",
+      save: "Desar", editName: "Editar", followedCount: "actives",
+      champions: "Champions", europa: "Europa", relegation: "Descens",
+      yourTeam: "El teu equip", matchOfYourTeam: "Partit del teu equip", final: "FINAL", scheduled: "Programat",
+      restOfMatches: "Resta de partits",
+      welcomeTitle: "Benvingut a nouFutbolCAT!", welcomeSubtitle: "Abans de començar",
+      welcomeBody: "Si vols, escriu el teu nom i email per personalitzar l'app — és totalment opcional. Després afegeix almenys una lliga per seguir els seus resultats; un cop afegida, podràs marcar el teu equip preferit i posar el seu escut com a fons de pantalla.",
+      welcomeNamePlaceholder: "El teu nom (opcional)", welcomeStart: "Començar",
+      forceReload: "Actualitzar dades de la FCF", forceReloadHint: "Torna a consultar la web de la FCF per si les dades han canviat",
+      syncStatusLabel: "Còpia al núvol", syncStatusOk: "Al dia", syncStatusError: "No s'ha pogut desar",
+      syncStatusDisabled: "Desactivada", syncStatusIdle: "Encara no s'ha comprovat",
+      installBannerTitle: "Instal·la l'app", installBannerBody: "És opcional, però millora especialment l'experiència visual i de navegació: pantalla completa, sense la barra del navegador.",
+      installBannerCta: "Instal·la", installBannerDismiss: "Ara no",
+      installSettingsTitle: "Instal·la l'app", installSettingsHint: "Accés directe des de la pantalla d'inici, a pantalla completa",
+      installSettingsHintIOS: "T'expliquem com afegir-la a la pantalla d'inici en 3 passos",
+      iosModalTitle: "Instal·la l'app a l'iPhone/iPad",
+      iosModalNote: "És opcional, però millora especialment l'experiència visual i de navegació: pantalla completa, sense la barra del navegador.",
+      iosStep1: "Toca la icona Compartir a la barra de Safari", iosStep2: "Desplaça't i toca «Afegeix a la pantalla d'inici»",
+      iosStep3: "Toca «Afegeix» a la cantonada superior dreta", iosModalClose: "Entesos",
+      escudoMissingTitle: "Escut no trobat", escudoMissingBody: "La Federació Catalana no té l'escut del teu equip preferit.",
+      escudoMissingAsk: "Vols buscar-lo tu mateix?", escudoSearchNow: "Sí, buscar", escudoSearchLater: "Ara no",
+      escudoSearchResultsTitle: "Tria l'escut correcte", escudoSearchLoading: "Cercant…",
+      escudoSearchEmpty: "No s'ha trobat cap resultat per a aquest nom.",
+      escudoSearchErrorMsg: "No s'ha pogut completar la cerca. Torna-ho a provar més tard.",
+      escudoSearchClose: "Tancar",
+      contactAdmin: "Contacta amb nosaltres", contactAdminHint: "Alguna cosa no funciona bé, o tens un suggeriment?",
+      contactModalTitle: "Envia'ns un missatge", contactModalHint: "El llegirem i, si cal, et respondrem a l'email que tinguis posat al teu perfil.",
+      contactPlaceholder: "Escriu aquí el teu missatge…", contactSend: "Enviar missatge",
+      contactSent: "Gràcies! Hem rebut el teu missatge.", contactError: "No s'ha pogut enviar. Torna-ho a provar d'aquí un moment.",
+      restoredFromCloud: "Hem recuperat les teves lligues guardades! Ja pots seguir on ho vas deixar.",
+      contactEmpty: "Escriu alguna cosa abans d'enviar-ho"
+    }
+  };
+
+  /** fcf.cat no envía cabeceras CORS, así que un navegador nunca puede leer
+   *  su respuesta en directo (aunque el status sea 200 OK). Se probaron
+   *  varios proxies CORS públicos gratuitos (proxy.cors.sh, allorigins.win,
+   *  corsproxy.io, codetabs) y los cuatro fallaron a la vez en producción
+   *  (uno exige clave, otro da 500, otro se cuelga sin responder) — es el
+   *  problema de fondo de depender de servicios gratuitos de terceros:
+   *  pueden romperse sin aviso en cualquier momento. Ahora se usa un proxy
+   *  propio (Cloud Function "fcfProxy", ver /functions/index.js): pide a
+   *  fcf.cat servidor-a-servidor (ahí CORS no aplica, es solo una
+   *  restricción de navegador) y devuelve la respuesta con las cabeceras
+   *  CORS que sí necesita el navegador. FETCH_TIMEOUT_MS evita que una
+   *  función lenta o caída deje la petición colgada para siempre. */
+  var FCF_PROXY_FUNCTION_URL = "https://europe-west1-noufutbolcat.cloudfunctions.net/fcfProxy";
+  var FETCH_TIMEOUT_MS = 8000;
+  function fcfFetch(urlOrPath) {
+    var url = urlOrPath.indexOf("http") === 0 ? urlOrPath : FCF_BASE + urlOrPath;
+    var full = FCF_PROXY_FUNCTION_URL + "?url=" + encodeURIComponent(url);
+    var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, FETCH_TIMEOUT_MS) : null;
+    return fetch(full, { headers: { Accept: "application/json" }, signal: controller ? controller.signal : undefined })
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then(function (data) {
+        if (data == null) throw new Error("Empty");
+        return data;
+      })
+      .catch(function (e) {
+        var reason = e && e.name === "AbortError" ? "timeout (" + FETCH_TIMEOUT_MS + "ms)" : (e && e.message ? e.message : e);
+        console.error("[fcfFetch] La función proxy falló para " + url + ":", reason);
+        throw e instanceof Error ? e : new Error(String(reason));
+      })
+      .then(function (result) { if (timer) clearTimeout(timer); return result; }, function (err) { if (timer) clearTimeout(timer); throw err; });
+  }
+
+  /** Buscador de clubs de fcf.cat (fcf.cat/ca/clubs?search=...): no es una
+   *  API JSON, es una página HTML renderizada en servidor, así que se pide
+   *  con "parse=clubs" — la propia Cloud Function hace el scraping y
+   *  devuelve ya [{id, name, escudoUrl}] en JSON. Solo se llama cuando un
+   *  admin busca un escudo o cuando el propio usuario busca el de su equipo
+   *  favorito (ver checkFavoriteEscudoMissing) — nunca de forma automática
+   *  para todos los usuarios, para no repetir el error de tryActaEscudoBackfill. */
+  function searchClubs(query) {
+    var target = "https://www.fcf.cat/ca/clubs?search=" + encodeURIComponent(query);
+    var full = FCF_PROXY_FUNCTION_URL + "?url=" + encodeURIComponent(target) + "&parse=clubs";
+    var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, FETCH_TIMEOUT_MS) : null;
+    return fetch(full, { headers: { Accept: "application/json" }, signal: controller ? controller.signal : undefined })
+      .then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.json(); })
+      .then(function (data) { return Array.isArray(data) ? data : []; })
+      .then(function (result) { if (timer) clearTimeout(timer); return result; }, function (err) { if (timer) clearTimeout(timer); throw err; });
+  }
+
+  /** Clave estable del lunes de la semana que contiene "d" — no es el número
+   *  de semana ISO real, solo un identificador único por semana natural,
+   *  suficiente para contar "en cuántas semanas distintas hubo visita". */
+  function mondayKeyOf(d) {
+    var date = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    var dow = (date.getDay() + 6) % 7; // lunes=0 ... domingo=6
+    date.setDate(date.getDate() - dow);
+    return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+  }
+  /** Racha de SEMANAS consecutivas con al menos una visita, contando hacia
+   *  atrás desde la semana actual. Se llama justo después de registrar la
+   *  visita de hoy en "daily", así que si esta es la primera semana de una
+   *  racha nueva, devuelve 1 (no 0). */
+  function computeStreak(daily) {
+    daily = daily || {};
+    var weeksWithVisit = {};
+    Object.keys(daily).forEach(function (dayKey) {
+      var parts = dayKey.split("-");
+      if (parts.length !== 3) return;
+      var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      weeksWithVisit[mondayKeyOf(d)] = true;
+    });
+    var streak = 0;
+    var cursor = new Date();
+    for (;;) {
+      if (!weeksWithVisit[mondayKeyOf(cursor)]) break;
+      streak++;
+      cursor.setDate(cursor.getDate() - 7);
+    }
+    return streak;
+  }
+  /** Últimas "count" semanas (incluida la actual), con si hubo visita o no
+   *  en cada una — para pintar el trail visual de puntos de la racha. */
+  function recentWeeksPresence(daily, count) {
+    daily = daily || {};
+    var weeksWithVisit = {};
+    Object.keys(daily).forEach(function (dayKey) {
+      var parts = dayKey.split("-");
+      if (parts.length !== 3) return;
+      var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      weeksWithVisit[mondayKeyOf(d)] = true;
+    });
+    var out = [];
+    var today = new Date();
+    for (var i = count - 1; i >= 0; i--) {
+      var c = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i * 7);
+      var k = mondayKeyOf(c);
+      out.push({ key: k, present: !!weeksWithVisit[k], isCurrent: i === 0 });
+    }
+    return out;
+  }
+  /** Compara la racha y las visitas totales contra MILESTONES y desbloquea
+   *  los que corresponda (guardado en localStorage, sin repetir). Un logro
+   *  desbloqueado no se puede volver a bloquear aunque la racha se rompa
+   *  después — es una recompensa ganada, no un estado en directo.
+   *  enabledMap (opcional) son los "config/milestones" que haya desactivado
+   *  el admin: un logro desactivado deja de poder desbloquearse de nuevo,
+   *  pero uno ya desbloqueado antes de desactivarlo se queda ganado. */
+  function checkMilestones(daily, totalVisits, enabledMap) {
+    var streak = computeStreak(daily);
+    try { localStorage.setItem(STREAK_KEY, String(streak)); } catch (e) {}
+    var unlocked = [];
+    try { unlocked = JSON.parse(localStorage.getItem(UNLOCKS_KEY) || "[]"); } catch (e) { unlocked = []; }
+    var changed = false;
+    MILESTONES.forEach(function (m) {
+      if (unlocked.indexOf(m.id) !== -1) return;
+      if (enabledMap && enabledMap[m.id] === false) return;
+      var progress = m.type === "streak" ? streak : totalVisits;
+      if (progress >= m.threshold) { unlocked.push(m.id); changed = true; }
+    });
+    if (changed) { try { localStorage.setItem(UNLOCKS_KEY, JSON.stringify(unlocked)); } catch (e) {} }
+    return { streak: streak, unlocked: unlocked };
+  }
+
+  function escudoUrl(filename) {
+    if (!filename) return null;
+    // Los escudos de la FCF son solo un nombre de archivo relativo a
+    // ESCUDO_BASE, pero los de config/escudoOverrides (buscador de clubs de
+    // fcf.cat) llegan como URL absoluta — no hay que volver a prefijarlos.
+    if (/^https?:\/\//i.test(filename)) return filename;
+    return ESCUDO_BASE + filename;
+  }
+
+  /** Cuando no hay escudo real (ni de la FCF ni de ningún fallback), en vez
+   *  de un genérico "⚽" para todos los equipos (que quedaba muy pobre en una
+   *  app tan visual), se genera una insignia con las iniciales del club y un
+   *  color determinista — así cada equipo se ve distinto y consistente
+   *  incluso sin escudo real, en vez de una fila de balones idénticos. */
+  var BADGE_COLORS = ["#E2564C", "#5B6EF5", "#D9A441", "#5DBE8A", "#C566E0", "#4FB8C9", "#E08A3C", "#8C9EFF"];
+  var CLUB_PREFIX_WORD = /^(c\.?f\.?|u\.?e\.?|c\.?e\.?|f\.?c\.?|u\.?d\.?|c\.?d\.?|a\.?e\.?|penya|club|associacio|agrupacio)$/i;
+  function hashString(s) {
+    var h = 0;
+    for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) | 0; }
+    return Math.abs(h);
+  }
+  function teamInitials(name) {
+    var raw = (name || "").trim();
+    if (!raw) return "?";
+    var words = raw.split(/\s+/).filter(function (w) { return w && !CLUB_PREFIX_WORD.test(w.replace(/\./g, "")); });
+    if (!words.length) words = raw.split(/\s+/);
+    if (words.length >= 2) return (words[0].charAt(0) + words[1].charAt(0)).toUpperCase();
+    return (words[0] || "?").slice(0, 2).toUpperCase();
+  }
+  function teamBadgeColor(name) {
+    return BADGE_COLORS[hashString(normalizeTeamName(name)) % BADGE_COLORS.length];
+  }
+  /** SVG generado al vuelo como data URI: mismo mecanismo tanto si nunca
+   *  hubo URL de escudo como si la había pero la imagen real falla al
+   *  cargar (404, archivo corrupto…) — @error la sustituye por esta misma
+   *  función, así que el resultado final es siempre una insignia, nunca un
+   *  hueco vacío. */
+  function initialsDataUri(name) {
+    var initials = teamInitials(name);
+    var color = teamBadgeColor(name);
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">' +
+      '<rect width="64" height="64" rx="32" fill="' + color + '"/>' +
+      '<text x="32" y="34" text-anchor="middle" dominant-baseline="middle" font-family="Inter, sans-serif" font-weight="700" font-size="24" fill="#ffffff">' + initials + '</text>' +
+      '</svg>';
+    return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+  }
+  /** URL a mostrar en cualquier insignia de equipo: el escudo real si hay
+   *  uno, o si no la insignia generada — nunca null, para poder usarse
+   *  siempre como :src de un <img> sin necesitar un v-else aparte.
+   *
+   *  El override (config/escudoOverrides, panel de admin) se mira SIEMPRE
+   *  primero, aunque "escudo" ya traiga algo de la FCF: un admin solo añade
+   *  un override cuando ya sabe que la FCF va mal para ese equipo, y "va
+   *  mal" incluye un campo NO vacío que apunta a una imagen rota (visto de
+   *  verdad con Cambrils/Prat — la FCF da un nombre de archivo, pero esa
+   *  imagen da 404 en su propio servidor). Comprobar el override solo como
+   *  último recurso, como antes, significa que ese campo roto gana siempre
+   *  y la corrección del admin nunca llega a usarse en ningún sitio de la
+   *  app — que es exactamente lo que se reportó. */
+  function badgeUrl(escudo, name) {
+    var override = escudoUrl(overrideEscudoFor(name));
+    if (override) return override;
+    return escudoUrl(escudo) || initialsDataUri(name);
+  }
+
+  /** Escudos corregidos a mano (panel de admin, o el propio usuario para su
+   *  equipo favorito — ver checkFavoriteEscudoMissing) cuando la FCF no trae
+   *  ninguno para ese equipo (config/escudoOverrides en Firestore, clave =
+   *  normalizeTeamName). Se carga una sola vez al arrancar — ver
+   *  loadEscudoOverrides — igual que themeOverridesData. */
+  var escudoOverridesData = null;
+  function overrideEscudoFor(name) {
+    if (!escudoOverridesData) return null;
+    var norm = normalizeTeamName(name);
+    if (!norm) return null;
+    if (escudoOverridesData[norm]) return escudoOverridesData[norm];
+    // El equipo favorito lo escribe el usuario a mano y puede no coincidir
+    // exacto con el nombre completo que trae la FCF (p.ej. "Cambrils" en vez
+    // de "Fundació UCF Cambrils A", que es como queda guardada la clave del
+    // override) — el resto de la cadena de resolución ya compara de forma
+    // flexible (teamNameMatches) por este mismo motivo, así que aquí hace
+    // falta lo mismo o un override nunca se encontraría desde el favorito.
+    var keys = Object.keys(escudoOverridesData);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (k.indexOf(norm) !== -1 || norm.indexOf(k) !== -1) return escudoOverridesData[k];
+    }
+    return null;
+  }
+
+  /** Normaliza un nombre de equipo para comparar sin distinguir mayúsculas,
+   *  acentos ni puntuación ("RIBES, C.D." ~ "ribes cd"). */
+  function normalizeTeamName(s) {
+    return (s || "").toString().toLowerCase()
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[.,]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  /** Enlace para compartir una liga (bot\u00f3n "Comparteix aquesta lliga" en
+   *  Ajustes): el payload completo de la liga se guarda una vez en Firestore
+   *  (shareLinks/{code}, ver createShareLink/resolveShareLink en
+   *  firestore-sync.js) y el enlace solo lleva ese c\u00f3digo de 5 caracteres \u2014
+   *  antes iba todo codificado en base64 dentro de la propia URL, kilom\u00e9trico
+   *  e ilegible. Ver shareLeague() y handleJoinFromLink() m\u00e1s abajo.
+   */
+
+  /** Compara de forma flexible (coincidencia exacta o parcial) el nombre de un
+   *  equipo cualquiera con el nombre de equipo favorito guardado por el usuario. */
+  function teamNameMatches(name, favoriteName) {
+    var a = normalizeTeamName(name);
+    var b = normalizeTeamName(favoriteName);
+    if (!a || !b) return false;
+    return a === b || a.indexOf(b) !== -1 || b.indexOf(a) !== -1;
+  }
+
+  function computeStandings(partidosByJornada) {
+    var table = {};
+    function ensure(id, name, escudo) {
+      if (!table[id]) {
+        table[id] = { id: id, name: name, escudo: escudo || "", pj: 0, g: 0, e: 0, p: 0, gf: 0, gc: 0, pts: 0 };
+      } else if (!table[id].escudo && escudo) {
+        table[id].escudo = escudo; // el primer partido registrado puede no traer escudo aunque otro sí lo tenga
+      }
+    }
+    /** "DESCANSO" no es un equipo real: es como la FCF marca que a un
+     *  equipo le toca librar esa jornada por no tener rival (número impar de
+     *  equipos en el grupo). Ese "partido" no debe contar ni como equipo en
+     *  la tabla ni como partido jugado para el equipo que descansa. */
+    // La FCF marca la jornada de descanso de un equipo con un "partido" cuyo
+    // rival no es un equipo real: el nombre viene como "DESCANSO" (es) o
+    // "Descans"/"Descansa" (cat) según el idioma de la competición, y el
+    // código de equipo llega vacío o a "0". Comprobamos las dos cosas para
+    // no depender de un único texto exacto.
+    function isDescanso(name, code) {
+      var n = (name || "").trim().toUpperCase();
+      if (n.indexOf("DESCAN") === 0) return true;
+      if (!code || code === "0") return true;
+      return false;
+    }
+    Object.keys(partidosByJornada || {}).forEach(function (k) {
+      (partidosByJornada[k] || []).forEach(function (m) {
+        var casaDescansa = isDescanso(m.NOMBRE_CASA, m.CODEQUIPO_CASA);
+        var foraDescansa = isDescanso(m.NOMBRE_FUERA, m.CODEQUIPO_FUERA);
+        // El equipo real que le toca librar se registra igual (para que no
+        // desaparezca de la tabla), pero sin sumarle un partido jugado.
+        if (!casaDescansa) ensure(m.CODEQUIPO_CASA, m.NOMBRE_CASA, m.ESCUDO_CASA);
+        if (!foraDescansa) ensure(m.CODEQUIPO_FUERA, m.NOMBRE_FUERA, m.ESCUDO_FUERA);
+        if (casaDescansa || foraDescansa) return;
+        var gc = parseInt(m.GOLES_CASA, 10) || 0;
+        var gf = parseInt(m.GOLES_FUERA, 10) || 0;
+        var isPlayed = m.CERRADA === "1" || m.ESTADO === "2" || m.ESTADO === "1";
+        if (!isPlayed && gc === 0 && gf === 0) return;
+        var home = table[m.CODEQUIPO_CASA];
+        var away = table[m.CODEQUIPO_FUERA];
+        home.pj++; away.pj++;
+        home.gf += gc; home.gc += gf; away.gf += gf; away.gc += gc;
+        if (gc > gf) { home.g++; home.pts += 3; away.p++; }
+        else if (gc < gf) { away.g++; away.pts += 3; home.p++; }
+        else { home.e++; away.e++; home.pts += 1; away.pts += 1; }
+      });
+    });
+    return Object.keys(table).map(function (k) {
+      var t = table[k]; t.dg = t.gf - t.gc; return t;
+    }).sort(function (a, b) { return b.pts - a.pts || b.dg - a.dg || b.gf - a.gf; });
+  }
+
+  function formLast5(partidosByJornada, teamId) {
+    var results = [];
+    var keys = Object.keys(partidosByJornada || {}).map(Number).sort(function (a, b) { return b - a; });
+    for (var i = 0; i < keys.length && results.length < 5; i++) {
+      var matches = partidosByJornada[String(keys[i])] || [];
+      for (var j = 0; j < matches.length && results.length < 5; j++) {
+        var m = matches[j];
+        var gc = parseInt(m.GOLES_CASA, 10) || 0;
+        var gf = parseInt(m.GOLES_FUERA, 10) || 0;
+        var isPlayed = m.CERRADA === "1" || m.ESTADO === "1" || m.ESTADO === "2" || gc + gf > 0;
+        if (!isPlayed) continue;
+        var isHome = String(m.CODEQUIPO_CASA) === String(teamId);
+        var isAway = String(m.CODEQUIPO_FUERA) === String(teamId);
+        if (!isHome && !isAway) continue;
+        var r;
+        if (gc === gf) r = "D";
+        else if (isHome) r = gc > gf ? "W" : "L";
+        else r = gf > gc ? "W" : "L";
+        results.push({ r: r, match: m, isHome: isHome, jornada: keys[i] });
+      }
+    }
+    while (results.length < 5) results.push({ r: "-", match: null, isHome: false, jornada: null });
+    return results;
+  }
+
+  // Tokens de color que se pueden retocar desde el editor de temas del panel
+  // de admin (config/themeOverrides en Firestore, clave "temaId|modo"). Se
+  // guarda aquí, fuera de setup(), porque applyTheme() también vive fuera
+  // (se llama antes de que exista la instancia de Vue) — ver loadThemeOverrides.
+  var THEME_TOKENS = ["--bg", "--bg-elevated", "--border", "--text", "--muted", "--muted2", "--muted3", "--muted4", "--accent", "--warn", "--live"];
+  var themeOverridesData = null; // {"esmeralda|day": {"--bg-elevated": "#..."}, ...} o null si aún no ha llegado de Firestore
+
+  /** Aplica el tema (acento) y el modo (día/tarde/noche) a <html>. Son dos ejes
+   *  independientes: cualquiera de los 4 temas puede ir en día, tarde o noche.
+   *  Después de fijar data-theme/data-mode (que activa la paleta base de
+   *  estilos.css), aplica encima cualquier retoque de color que el admin haya
+   *  guardado para esa combinación exacta desde el editor de temas — o limpia
+   *  los de la combinación anterior si esta no tiene ninguno. */
+  function applyTheme(themeId, mode) {
+    var theme = THEMES[0];
+    for (var i = 0; i < THEMES.length; i++) {
+      if (THEMES[i].id === themeId) { theme = THEMES[i]; break; }
+    }
+    var root = document.documentElement;
+    root.setAttribute("data-theme", theme.id);
+    root.setAttribute("data-mode", mode);
+    // --accent ya no se fuerza aquí: cada combinación tema+modo define su
+    // propio --accent en estilos.css (algunos temas usan un acento distinto
+    // en Tarde), así que se deja que la cascada CSS lo resuelva.
+    THEME_TOKENS.forEach(function (tok) { root.style.removeProperty(tok); });
+    var saved = themeOverridesData && themeOverridesData[theme.id + "|" + mode];
+    if (saved) {
+      Object.keys(saved).forEach(function (tok) { root.style.setProperty(tok, saved[tok]); });
+    }
+  }
+
+  var createApp = Vue.createApp, ref = Vue.ref, computed = Vue.computed, watch = Vue.watch, onMounted = Vue.onMounted, reactive = Vue.reactive;
+
+  createApp({
+    setup: function () {
+      var lang = ref(localStorage.getItem("newfutbolcat_lang") || "cat");
+      var t = computed(function () { return i18n[lang.value] || i18n.cat; });
+      function setLang(l) {
+        lang.value = l;
+        localStorage.setItem("newfutbolcat_lang", l);
+      }
+      var splash = ref(true);
+      var loading = ref(false);
+      var error = ref(null);
+      var email = ref("");
+      var userName = ref("");
+      var avatarUrl = ref(""); // foto de perfil elegida por el usuario (data URL), opcional
+      var favoritas = ref([]);
+      /** Estado del último intento de sincronización con Firestore (lo pisa
+       *  cada llamada a syncToFirestore(), que se dispara tras casi
+       *  cualquier guardado local). Pensado para que el usuario pueda ver
+       *  en Ajustes si sus datos están llegando de verdad a la nube o no,
+       *  sin tener que abrir la consola del navegador — útil sobre todo
+       *  cuando algo bloquea la conexión (bloqueadores de anuncios,
+       *  protección de rastreo, red restrictiva...) de forma silenciosa. */
+      var syncStatus = reactive({ state: "idle", message: "", at: null }); // state: "idle" | "ok" | "error" | "disabled"
+      // El equipo favorito es POR LIGA (cada objeto de favoritas[] lleva su
+      // propio favTeam/favTeamEscudo) en vez de un único valor global — así
+      // cada liga puede tener su propio escudo de fondo. favTeamEditIdx dice
+      // qué fila de la lista de ligas tiene el editor abierto ahora mismo
+      // (mismo patrón que aliasEditIdx/aliasDraft, ver startEditAlias).
+      var favTeamEditIdx = ref(null);
+      var favTeamDraft = ref("");
+      var favTeamSuggestOpen = ref(false);
+      // Escudo del equipo favorito no encontrado en ninguna fuente (ver
+      // checkFavoriteEscudoMissing): único caso en toda la app donde un
+      // usuario normal participa en arreglar un escudo, y solo para el suyo.
+      var escudoSearchModalOpen = ref(false);
+      var escudoSearchStep = ref("ask"); // "ask" | "results"
+      var escudoSearchResults = ref([]);
+      var escudoSearchLoading = ref(false);
+      var escudoSearchError = ref(false);
+      // Aviso en la pestaña Ajustes: si el equipo favorito de alguna liga no
+      // tenía escudo y el admin lo acaba de arreglar (config/escudoOverrides),
+      // se enciende hasta que el usuario visite Ajustes — ver refreshLeagueFavoriteEscudos.
+      var escudoBadgeUnseen = ref(localStorage.getItem(ESCUDO_BADGE_KEY) === "1");
+      var teamDirectory = ref([]); // [{name, escudo}] de todos los equipos de las ligas que el usuario sigue, para el autocompletado
+      var useFavoriteWallpaper = ref(false); // fondo de pantalla con el escudo del equipo favorito
+      var wallpaperOpacity = ref(18); // 0-100, nivel de transparencia del escudo de fondo, a gusto del usuario
+      var activeLeagueIdx = ref(0);
+      var leagueMenuOpen = ref(false);
+      var leaguesAccordionOpen = ref(true);
+      var addLeagueOpen = ref(false); // ahora controla el modal de "Añadir liga", no un acordeón
+      var addLeagueFieldOpen = ref(null); // "season" | "discipline" | "competition" | "group" | null
+      // Valores por defecto para un usuario que entra por primera vez (sin
+      // newfutbolcat_prefs guardado todavía). Sirven de red de seguridad si
+      // Firestore no responde; si responde, applyRemoteDefaultsIfNew() los
+      // sustituye por lo que haya configurado el admin en config/appDefaults.
+      var themeId = ref("esmeralda");
+      var mode = ref("day"); // "day" | "evening" | "night" — independiente del tema (acento)
+      var fontFamilyId = ref("inter");
+      var fontSizeId = ref("xl");
+      var navStyle = ref("notch"); // "pill" | "notch" — estilo de la barra de navegación inferior
+      var fabStyle = ref("water"); // "glass" | "water" | "tint" — efecto del botón circular central (solo con navStyle "notch")
+      var tagStyle = ref("symbols"); // "letters" | "numbers" | "symbols" — identificador visual de cada liga seguida
+      /** Estilo de la tabla de Classificació (config/standingsLayout, editor
+       *  visual del panel de admin — ver loadStandingsLayoutConfig): "block"
+       *  (bloque único, semitransparente) o "gapped" (cada fila suelta, con
+       *  hueco entre ellas). No es una preferencia de usuario como las de
+       *  arriba — se aplica igual a todo el mundo, como los retoques de
+       *  tema, así que no vive en newfutbolcat_prefs ni hay UI para
+       *  cambiarlo en Ajustes. */
+      var standingsStyle = ref("gapped"); // "block" | "gapped"
+      var standingsGap = ref(3); // px, solo relevante con standingsStyle "gapped"
+
+      var temporadas = ref([]);
+      var disciplinas = ref([]);
+      var competicions = ref([]);
+      var grupos = ref([]);
+      var competicionsLoading = ref(false);
+      var gruposLoading = ref(false);
+      var competicionsLoadError = ref(false);
+      var gruposLoadError = ref(false);
+      var selTemporada = ref("");
+      var selDisciplina = ref("");
+      var selCompeticio = ref("");
+      var selGrupo = ref("");
+      var activeTab = ref("standings");
+      var partidos = ref({});
+      var standings = ref([]);
+      var hasZoneData = computed(function () {
+        return standings.value.some(function (row) { return !!row.zona; });
+      });
+      var scorers = ref([]);
+      var scorersLoading = ref(false);
+      var selectedJornada = ref("1");
+      var selectedCalJornada = ref("1"); // jornada mostrada en Calendario, independiente de Resultados
+
+      var modalType = ref(null);
+      var modalLoading = ref(false);
+      var modalData = ref(null);
+      var actaLineupOpen = reactive({ home: false, away: false }); // desplegable de alineaciones, colapsado por defecto
+      var confirmDeleteIdx = ref(null);
+      var aliasEditIdx = ref(null);
+      var aliasDraft = ref("");
+      var nameModalOpen = ref(false);
+      var nameDraft = ref("");
+      var emailDraft = ref("");
+      var aliasModalOpen = ref(false); // se abre justo tras añadir cualquier liga, para ofrecer un alias
+      var aliasModalDraft = ref("");
+      var aliasModalIdx = ref(null);
+      var welcomeModalOpen = ref(false); // se abre una única vez, la primera vez que se usa la app
+      var contactModalOpen = ref(false);
+      var contactDraft = ref("");
+      var contactSending = ref(false);
+
+      var jornadas = computed(function () {
+        return Object.keys(partidos.value).map(Number).sort(function (a, b) { return a - b; }).map(String);
+      });
+      var activeLeague = computed(function () {
+        return favoritas.value[activeLeagueIdx.value] || null;
+      });
+      var hasAnyFavoriteTeam = computed(function () {
+        return favoritas.value.some(function (f) { return !!f.favTeam; });
+      });
+      /** El escudo de fondo es siempre el de la liga que se está viendo ahora
+       *  mismo (activeLeague) — sin caer al de ninguna otra liga si esta en
+       *  concreto no tiene equipo favorito o escudo: cada liga muestra su
+       *  propio fondo (o ninguno), nunca el "prestado" de otra. */
+      var favoriteWallpaperUrl = computed(function () {
+        if (!useFavoriteWallpaper.value) return null;
+        var active = activeLeague.value;
+        return (active && active.favTeamEscudo) ? escudoUrl(active.favTeamEscudo) : null;
+      });
+      /** Los escudos de la FCF vienen en resoluciones muy distintas: cuanto
+       *  más pequeño el original, más hay que difuminarlo para disimular la
+       *  pixelación al mostrarlo grande de fondo; uno ya grande casi no
+       *  necesita desenfoque. Se mide la imagen real y se recalcula el
+       *  desenfoque en función de cuánto se está ampliando. */
+      var wallpaperBlurPx = ref(9);
+      function updateWallpaperBlur() {
+        var url = favoriteWallpaperUrl.value;
+        if (!url) return;
+        var img = new Image();
+        img.onload = function () {
+          var natural = Math.min(img.naturalWidth || 0, img.naturalHeight || 0);
+          if (!natural) { wallpaperBlurPx.value = 9; return; }
+          var displaySize = Math.min(window.innerWidth * 0.88, 480);
+          var upscale = displaySize / natural;
+          var blur = Math.max(0, Math.min(15, (upscale - 1) * 2.25));
+          wallpaperBlurPx.value = Math.round(blur * 10) / 10;
+        };
+        img.onerror = function () { wallpaperBlurPx.value = 9; };
+        img.src = url;
+      }
+      watch(favoriteWallpaperUrl, updateWallpaperBlur, { immediate: true });
+      var currentMatches = computed(function () {
+        return partidos.value[selectedJornada.value] || [];
+      });
+      var userInitials = computed(function () {
+        var src = (userName.value || email.value || "?").trim();
+        if (!src) return "?";
+        var parts = src.split(/\s+/).filter(Boolean);
+        if (parts.length > 1) return (parts[0][0] + parts[1][0]).toUpperCase();
+        return src.slice(0, 2).toUpperCase();
+      });
+
+      /** Agrupa una lista de partidos por día (YYYY-MM-DD de COMIENZO1),
+       *  ordenados cronológicamente — una jornada casi siempre se juega en
+       *  más de una fecha (sábado y domingo, típicamente), así que tanto
+       *  Calendari como Resultats necesitan el mismo agrupado. */
+      function groupMatchesByDay(matches) {
+        var all = (matches || []).slice();
+        all.sort(function (a, b) {
+          var da = new Date(String(a.COMIENZO1 || "").replace(" ", "T")).getTime() || 0;
+          var db = new Date(String(b.COMIENZO1 || "").replace(" ", "T")).getTime() || 0;
+          return da - db;
+        });
+        var groups = [];
+        var map = {};
+        all.forEach(function (m) {
+          var raw = String(m.COMIENZO1 || "");
+          var dayKey = raw.slice(0, 10); // YYYY-MM-DD
+          if (!dayKey || dayKey.length < 8) dayKey = "s/f";
+          if (!map[dayKey]) {
+            map[dayKey] = { date: dayKey, matches: [] };
+            groups.push(map[dayKey]);
+          }
+          map[dayKey].matches.push(m);
+        });
+        return groups;
+      }
+      /** Calendario: partidos de la jornada seleccionada (selectedCalJornada),
+       *  agrupados por día. */
+      var calendarGroups = computed(function () {
+        return groupMatchesByDay(partidos.value[selectedCalJornada.value] || []);
+      });
+      /** Resultats: partidos de la jornada seleccionada (selectedJornada),
+       *  agrupados por día — sin contar el partido del equipo favorito, que
+       *  ya se destaca aparte en la tarjeta grande de arriba. */
+      var resultsGroups = computed(function () {
+        return groupMatchesByDay(currentMatches.value.filter(function (x) {
+          return !(isFavoriteTeam(x.NOMBRE_CASA) || isFavoriteTeam(x.NOMBRE_FUERA));
+        }));
+      });
+
+      function formatDayHeader(dayKey) {
+        if (!dayKey || dayKey === "s/f") return "—";
+        var d = new Date(dayKey + "T12:00:00");
+        if (isNaN(d.getTime())) return dayKey;
+        try {
+          return d.toLocaleDateString(lang.value === "cat" ? "ca-ES" : "es-ES", {
+            weekday: "long", day: "numeric", month: "short"
+          });
+        } catch (e) { return dayKey; }
+      }
+
+      var visitCount = ref(0);
+      var todayVisitCount = ref(0);
+      var weekVisitCount = ref(0);
+      var currentVisitTabs = ref([]); // pestañas distintas vistas en la visita actual
+      // Sistema de fidelización (racha semanal + logros). Visible en Ajustes
+      // solo a partir de LOYALTY_REVEAL_VISITS visitas (ver loyaltyUnlocked):
+      // antes de eso no existe ningún control de personalización manual —
+      // un logro desbloqueado es la única forma de cambiar tema/identificador
+      // de liga/botón central, así que la sección hace doble función de
+      // "trofeos" y de "ajustes de apariencia" progresivos.
+      var streakCount = ref(0);
+      var unlockedMilestones = ref([]);
+      var recentWeeks = ref([]); // últimas 6 semanas, para el trail visual de la racha
+      var milestones = MILESTONES;
+      var milestonesEnabledMap = reactive({}); // {id: bool}, del admin (config/milestones)
+      var loyaltyUnlocked = computed(function () { return visitCount.value >= LOYALTY_REVEAL_VISITS; });
+      // Un logro ya desbloqueado se sigue mostrando aunque el admin lo
+      // desactive después (es una recompensa ganada); uno todavía no
+      // conseguido desaparece de la lista si está desactivado.
+      var visibleMilestones = computed(function () {
+        return milestones.filter(function (m) {
+          if (unlockedMilestones.value.indexOf(m.id) !== -1) return true;
+          return milestonesEnabledMap[m.id] !== false;
+        });
+      });
+      function isMilestoneUnlocked(id) { return unlockedMilestones.value.indexOf(id) !== -1; }
+      function isMilestoneActive(m) {
+        if (m.kind === "theme") return themeId.value === m.value;
+        if (m.kind === "tagStyle") return tagStyle.value === m.value;
+        if (m.kind === "fabStyle") return fabStyle.value === m.value;
+        return false;
+      }
+      /** Un logro desbloqueado no solo se enseña: aplicarlo es la forma en
+       *  que el usuario cambia tema/identificador/botón central ahora que
+       *  esos controles ya no están sueltos en Ajustes. */
+      function applyMilestoneReward(m) {
+        if (m.kind === "theme") setTheme(m.value);
+        else if (m.kind === "tagStyle") setTagStyle(m.value);
+        else if (m.kind === "fabStyle") setFabStyle(m.value);
+      }
+
+      // ---- Instal·lació com a app (PWA) ----
+      // Android/Chrome/Edge/desktop: el navegador ofereix un event real
+      // "beforeinstallprompt" que capturem i deixem "congelat" fins que
+      // l'usuari toca el nostre botó — llavors sí, es mostra el diàleg
+      // NATIU del navegador (no és cap modal nostre).
+      // iOS (Safari i qualsevol altre navegador, tots són WebKit): aquest
+      // event no existeix mai, així que l'únic que podem fer és ensenyar
+      // els 3 passos manuals en un modal propi.
+      var isIOS = isIOSDevice();
+      var appInstalled = ref(isStandaloneDisplay());
+      var androidInstallAvailable = ref(false);
+      var installBannerDismissed = ref(!!localStorage.getItem(INSTALL_DISMISS_KEY));
+      var iosInstallModalOpen = ref(false);
+      var deferredInstallEvent = null; // no reactivo a propósito: es el objeto Event nativo, no un dato de la UI
+
+      window.addEventListener("beforeinstallprompt", function (e) {
+        e.preventDefault();
+        deferredInstallEvent = e;
+        androidInstallAvailable.value = true;
+      });
+      window.addEventListener("appinstalled", function () {
+        appInstalled.value = true;
+        androidInstallAvailable.value = false;
+        deferredInstallEvent = null;
+        try { localStorage.setItem(INSTALL_DISMISS_KEY, "1"); } catch (e) {}
+      });
+
+      // Banner discret a la classificació: només Android/desktop (a iOS mai
+      // hi ha "androidInstallAvailable", així que aquí mai apareix — allà
+      // només s'ofereix des d'Ajustos, sense insistir, tal com es va decidir).
+      var canShowInstallBanner = computed(function () {
+        return !appInstalled.value && !installBannerDismissed.value && androidInstallAvailable.value && visitCount.value >= INSTALL_BANNER_MIN_VISITS;
+      });
+      // Entrada a Ajustos: sempre disponible per a qui la vulgui trobar,
+      // tant si ha descartat el banner com si és iOS (on no hi ha banner).
+      var showInstallSettingsRow = computed(function () {
+        return !appInstalled.value && (androidInstallAvailable.value || isIOS);
+      });
+      function dismissInstallBanner() {
+        installBannerDismissed.value = true;
+        try { localStorage.setItem(INSTALL_DISMISS_KEY, "1"); } catch (e) {}
+      }
+      function installApp() {
+        if (deferredInstallEvent) {
+          var evt = deferredInstallEvent;
+          deferredInstallEvent = null;
+          androidInstallAvailable.value = false;
+          evt.prompt();
+          evt.userChoice.then(function (choice) {
+            if (!choice || choice.outcome !== "accepted") dismissInstallBanner();
+          }).catch(function () {});
+          return;
+        }
+        if (isIOS) { iosInstallModalOpen.value = true; }
+      }
+      function closeIosInstallModal() { iosInstallModalOpen.value = false; }
+
+      var TAG_STYLE_LABEL = {
+        es: { letters: "Letras", numbers: "Números", symbols: "Símbolos" },
+        cat: { letters: "Lletres", numbers: "Números", symbols: "Símbols" }
+      };
+      var FAB_STYLE_LABEL = {
+        es: { glass: "Vidrio esmerilado", water: "Agua en movimiento", tint: "Desenfoque con tinte" },
+        cat: { glass: "Vidre esmerilat", water: "Aigua en moviment", tint: "Desenfocament amb tint" }
+      };
+      function milestoneRewardLabel(m) {
+        if (m.kind === "theme") {
+          var th = THEMES.filter(function (th2) { return th2.id === m.value; })[0];
+          return "Tema " + (th ? th.label : m.value);
+        }
+        if (m.kind === "tagStyle") return (TAG_STYLE_LABEL[lang.value] || TAG_STYLE_LABEL.es)[m.value] || m.value;
+        if (m.kind === "fabStyle") return (FAB_STYLE_LABEL[lang.value] || FAB_STYLE_LABEL.es)[m.value] || m.value;
+        return m.value;
+      }
+      function milestoneProgressLabel(m) {
+        var isCat = lang.value === "cat";
+        if (m.type === "streak") return m.threshold + (isCat ? " setmanes seguides" : " semanas seguidas");
+        return m.threshold + (isCat ? " visites" : " visitas");
+      }
+      function milestoneCurrentProgress(m) {
+        return m.type === "streak" ? streakCount.value : visitCount.value;
+      }
+      function milestoneProgressFraction(m) {
+        return Math.max(0, Math.min(1, milestoneCurrentProgress(m) / m.threshold));
+      }
+
+      function todayKey() {
+        var d = new Date();
+        return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      }
+      function loadActivity() {
+        try {
+          var raw = localStorage.getItem(ACTIVITY_KEY);
+          if (raw) {
+            var a = JSON.parse(raw);
+            return { daily: a.daily || {}, visits: a.visits || [] };
+          }
+        } catch (e) {}
+        return { daily: {}, visits: [] };
+      }
+      function saveActivity(data) {
+        localStorage.setItem(ACTIVITY_KEY, JSON.stringify(data));
+      }
+      function computeWeekCount(daily) {
+        var now = new Date();
+        var offset = (now.getDay() + 6) % 7; // lunes = 0
+        var monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+        var sum = 0;
+        Object.keys(daily).forEach(function (k) {
+          var parts = k.split("-");
+          var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+          if (d >= monday) sum += daily[k];
+        });
+        return sum;
+      }
+      /** Registro de actividad: visitas totales, visitas por día/semana y
+       *  pestañas distintas vistas en cada visita. Se incrementa una vez por
+       *  carga de la página (onMounted) y se persiste en localStorage, listo
+       *  para una futura zona de administración. */
+      function trackVisit() {
+        var total = (parseInt(localStorage.getItem(VISITS_KEY), 10) || 0) + 1;
+        localStorage.setItem(VISITS_KEY, String(total));
+        visitCount.value = total;
+
+        var data = loadActivity();
+        var key = todayKey();
+        data.daily[key] = (data.daily[key] || 0) + 1;
+        var days = Object.keys(data.daily).sort();
+        while (days.length > 60) delete data.daily[days.shift()]; // conserva ~60 días
+        data.visits.push({ date: key, ts: Date.now(), tabs: [] });
+        if (data.visits.length > 200) data.visits.splice(0, data.visits.length - 200); // conserva las últimas 200 visitas
+        saveActivity(data);
+
+        todayVisitCount.value = data.daily[key];
+        weekVisitCount.value = computeWeekCount(data.daily);
+        currentVisitTabs.value = [];
+
+        var milestoneState = checkMilestones(data.daily, total, milestonesEnabledMap);
+        streakCount.value = milestoneState.streak;
+        unlockedMilestones.value = milestoneState.unlocked;
+        recentWeeks.value = recentWeeksPresence(data.daily, 6);
+        // El push a Firestore NO se hace aquí — se dispara desde onMounted()
+        // después de que pullLatestFromCloudOnLoad() haya terminado de
+        // comprobar la nube. Si se hiciera aquí (como antes), esta subida
+        // —que solo refleja lo que había en local antes de comprobar nada—
+        // podía llegar ANTES que la lectura de pullLatestFromCloudOnLoad()
+        // y sobrescribir en Firestore (merge, pero un array se sustituye
+        // entero) cambios más recientes hechos desde otro dispositivo,
+        // justo antes de que esta misma carga los fuera a recuperar.
+
+        return total;
+      }
+      /** Anota una pestaña como vista en la visita actual (sin repetir). */
+      function trackTabView(tabName) {
+        if (!tabName || currentVisitTabs.value.indexOf(tabName) !== -1) return;
+        currentVisitTabs.value.push(tabName);
+        var data = loadActivity();
+        var last = data.visits[data.visits.length - 1];
+        if (last) {
+          last.tabs = currentVisitTabs.value.slice();
+          saveActivity(data);
+        }
+      }
+      watch(activeTab, function (v) { trackTabView(v); if (v === "settings") markEscudoBadgeSeen(); });
+
+      /** Valida y aplica un objeto de preferencias (misma forma que guarda
+       *  savePrefs() en PREFS_KEY) a los refs correspondientes. Extraído de
+       *  loadPrefs() para poder reutilizar exactamente la misma validación
+       *  cuando restoreFromEmailIfAny() restaura las preferencias que ya
+       *  tenía guardadas el usuario en Firestore desde otro dispositivo. */
+      function applyPrefsObject(p) {
+        if (!p) return;
+        var validTheme = THEMES.some(function (th) { return th.id === p.themeId; });
+        if (validTheme) themeId.value = p.themeId;
+        var validModes = { day: true, evening: true, night: true };
+        if (typeof p.mode === "string" && validModes[p.mode]) mode.value = p.mode;
+        else if (typeof p.dark === "boolean") mode.value = p.dark ? "night" : "day"; // migración: interruptor claro/oscuro
+        else if (typeof p.colorMode === "string") mode.value = p.colorMode === "light" ? "day" : "night"; // migración de una versión anterior
+        if (typeof p.useFavoriteWallpaper === "boolean") useFavoriteWallpaper.value = p.useFavoriteWallpaper;
+        if (typeof p.wallpaperOpacity === "number" && p.wallpaperOpacity >= 0 && p.wallpaperOpacity <= 100) wallpaperOpacity.value = p.wallpaperOpacity;
+        if (FONT_FAMILIES.some(function (f) { return f.id === p.fontFamilyId; })) fontFamilyId.value = p.fontFamilyId;
+        if (FONT_SIZES.some(function (s) { return s.id === p.fontSizeId; })) fontSizeId.value = p.fontSizeId;
+        if (p.navStyle === "pill" || p.navStyle === "notch") navStyle.value = p.navStyle;
+        if (p.fabStyle === "glass" || p.fabStyle === "water" || p.fabStyle === "tint") fabStyle.value = p.fabStyle;
+        if (p.tagStyle === "letters" || p.tagStyle === "numbers" || p.tagStyle === "symbols") tagStyle.value = p.tagStyle;
+      }
+      /** Solo la parte local de savePrefs() (sin push a Firestore) — la usa
+       *  restoreFromEmailIfAny() para persistir las preferencias restauradas
+       *  ANTES del push final, igual que persistUserLocal() con el perfil. */
+      function persistPrefsLocal() {
+        localStorage.setItem(PREFS_KEY, JSON.stringify({
+          themeId: themeId.value,
+          mode: mode.value,
+          useFavoriteWallpaper: useFavoriteWallpaper.value,
+          wallpaperOpacity: wallpaperOpacity.value,
+          fontFamilyId: fontFamilyId.value,
+          fontSizeId: fontSizeId.value,
+          navStyle: navStyle.value,
+          fabStyle: fabStyle.value,
+          tagStyle: tagStyle.value
+        }));
+      }
+      function loadPrefs() {
+        try {
+          var raw = localStorage.getItem(PREFS_KEY);
+          if (raw) applyPrefsObject(JSON.parse(raw));
+        } catch (e) {}
+        applyTheme(themeId.value, mode.value);
+        applyFontPrefs();
+      }
+      /** Solo para un usuario totalmente nuevo (sin newfutbolcat_prefs
+       *  guardado aún): mientras tanto ya se ha aplicado el valor por
+       *  defecto "de fábrica" (los ref() de arriba), pero si el admin ha
+       *  configurado otros valores por defecto desde el panel de admin
+       *  (guardados en config/appDefaults de Firestore), los usamos en su
+       *  lugar. No bloquea el arranque: se aplica en cuanto llega, sin
+       *  esperar a esta respuesta para pintar la pantalla inicial.
+       *
+       *  firestore-sync.js se carga como <script type="module">, que el
+       *  navegador difiere y ejecuta DESPUÉS de este <script> normal — así
+       *  que en el onMounted() de arranque, window.NouFutbolCATSync todavía
+       *  puede no existir. Se espera con un poll corto en vez de asumir que
+       *  ya está listo. */
+      function whenSyncReady(cb) {
+        if (window.NouFutbolCATSync) { cb(window.NouFutbolCATSync); return; }
+        var tries = 0;
+        var t = setInterval(function () {
+          tries++;
+          if (window.NouFutbolCATSync) { clearInterval(t); cb(window.NouFutbolCATSync); }
+          else if (tries > 100) { clearInterval(t); cb(null); } // ~5s: se rinde
+        }, 50);
+      }
+      function applyRemoteDefaultsIfNew() {
+        if (localStorage.getItem(PREFS_KEY)) return;
+        whenSyncReady(function (sync) {
+          if (!sync || !sync.ENABLED || typeof sync.fetchAppDefaults !== "function") return;
+          if (localStorage.getItem(PREFS_KEY)) return; // pudo cambiar mientras esperábamos el módulo
+          sync.fetchAppDefaults().then(function (d) {
+            if (!d || localStorage.getItem(PREFS_KEY)) return; // pudo cambiar mientras esperábamos
+            if (THEMES.some(function (th) { return th.id === d.themeId; })) themeId.value = d.themeId;
+            var validModes = { day: true, evening: true, night: true };
+            if (validModes[d.mode]) mode.value = d.mode;
+            if (FONT_FAMILIES.some(function (f) { return f.id === d.fontFamilyId; })) fontFamilyId.value = d.fontFamilyId;
+            if (FONT_SIZES.some(function (s) { return s.id === d.fontSizeId; })) fontSizeId.value = d.fontSizeId;
+            if (d.navStyle === "pill" || d.navStyle === "notch") navStyle.value = d.navStyle;
+            if (d.fabStyle === "glass" || d.fabStyle === "water" || d.fabStyle === "tint") fabStyle.value = d.fabStyle;
+            if (d.tagStyle === "letters" || d.tagStyle === "numbers" || d.tagStyle === "symbols") tagStyle.value = d.tagStyle;
+            if (d.lang === "es" || d.lang === "cat") setLang(d.lang);
+            savePrefs();
+          }).catch(function () {});
+        });
+      }
+      /** Logros que el admin haya desactivado desde config/milestones. Se
+       *  pide en cuanto arranca la app, en paralelo a todo lo demás — no
+       *  bloquea nada. Aviso: como es asíncrono, la primera visita de cada
+       *  sesión casi siempre ejecuta checkMilestones() ANTES de que esto
+       *  responda, así que un logro recién desactivado por el admin puede
+       *  tardar una visita más en dejar de poder desbloquearse — aceptable
+       *  para una palanca de producto no crítica. */
+      function loadMilestonesEnabledConfig() {
+        whenSyncReady(function (sync) {
+          // "typeof ... !== 'function'" además de "!sync.ENABLED": si el
+          // firestore-sync.js desplegado es una versión anterior a esta
+          // función (desfase entre archivos subidos), sync existe pero no
+          // trae este método — llamarlo a pelo lanzaría un TypeError sin
+          // capturar y rompería la consola sin motivo real.
+          if (!sync || !sync.ENABLED || typeof sync.fetchMilestonesConfig !== "function") return;
+          sync.fetchMilestonesConfig().then(function (cfg) {
+            if (!cfg) return;
+            milestones.forEach(function (m) { if (typeof cfg[m.id] === "boolean") milestonesEnabledMap[m.id] = cfg[m.id]; });
+          }).catch(function () {});
+        });
+      }
+      /** Retoques de color guardados desde el editor de temas del admin
+       *  (config/themeOverrides). Se piden en cuanto arranca la app y, en
+       *  cuanto llegan, se reaplica applyTheme() para la combinación actual
+       *  — así un cambio del admin se ve sin que el usuario tenga que hacer
+       *  nada, sin publicar ningún código nuevo. */
+      function loadThemeOverrides() {
+        whenSyncReady(function (sync) {
+          if (!sync || !sync.ENABLED || typeof sync.fetchThemeOverrides !== "function") return;
+          sync.fetchThemeOverrides().then(function (data) {
+            if (!data) return;
+            themeOverridesData = data;
+            applyTheme(themeId.value, mode.value);
+          }).catch(function () {});
+        });
+      }
+      /** Estilo de la tabla de Classificació (config/standingsLayout, editor
+       *  del panel de admin) — igual que loadThemeOverrides: se pide en
+       *  cuanto arranca la app y se aplica en cuanto llega, así un cambio
+       *  del admin se ve para todo el mundo sin publicar código nuevo. */
+      function loadStandingsLayoutConfig() {
+        whenSyncReady(function (sync) {
+          if (!sync || !sync.ENABLED || typeof sync.fetchStandingsLayoutConfig !== "function") return;
+          sync.fetchStandingsLayoutConfig().then(function (data) {
+            if (!data) return;
+            if (data.style === "block" || data.style === "gapped") standingsStyle.value = data.style;
+            if (typeof data.gap === "number" && data.gap >= 0 && data.gap <= 20) standingsGap.value = data.gap;
+          }).catch(function () {});
+        });
+      }
+      /** Escudos corregidos a mano (config/escudoOverrides — ver
+       *  overrideEscudoFor). Igual que loadThemeOverrides: se pide en cuanto
+       *  arranca la app y, en cuanto llega, se reaplica a los datos ya
+       *  cargados (sin volver a pedir nada a la FCF) y se reevalúa si hay que
+       *  ofrecer el buscador al usuario para su propio equipo favorito. */
+      function loadEscudoOverrides() {
+        whenSyncReady(function (sync) {
+          if (!sync || !sync.ENABLED || typeof sync.fetchEscudoOverrides !== "function") return;
+          sync.fetchEscudoOverrides().then(function (data) {
+            escudoOverridesData = data || {};
+            backfillMissingEscudos();
+            refreshLeagueFavoriteEscudos();
+            checkFavoriteEscudoMissing();
+          }).catch(function () {});
+        });
+      }
+      function savePrefs() {
+        persistPrefsLocal();
+        applyTheme(themeId.value, mode.value);
+        applyFontPrefs();
+        syncToFirestore();
+      }
+      /** Cambia la tipografía de toda la app (independiente del tema/acento). */
+      function applyFontPrefs() {
+        var fam = FONT_FAMILIES.filter(function (f) { return f.id === fontFamilyId.value; })[0] || FONT_FAMILIES[0];
+        var size = FONT_SIZES.filter(function (s) { return s.id === fontSizeId.value; })[0] || FONT_SIZES[1];
+        document.documentElement.style.setProperty("--font-family", fam.stack);
+        document.documentElement.style.setProperty("--font-scale", size.scale);
+      }
+      function setFabStyle(style) {
+        fabStyle.value = style;
+        savePrefs();
+      }
+      function setTagStyle(style) {
+        tagStyle.value = style;
+        savePrefs();
+      }
+      /** Cambia el acento (tema). El modo claro/oscuro no se toca — son ejes
+       *  independientes, como pidió el usuario. */
+      function setTheme(id) {
+        var th = null;
+        for (var i = 0; i < THEMES.length; i++) if (THEMES[i].id === id) { th = THEMES[i]; break; }
+        if (!th) return;
+        themeId.value = id;
+        savePrefs();
+      }
+      function toggleLeaguesAccordion() { leaguesAccordionOpen.value = !leaguesAccordionOpen.value; }
+      /** "Añadir liga" es un modal (no un acordeón): más claro que desplegar
+       *  4 selects dentro de la propia lista de ajustes. */
+      function openAddLeagueModal() {
+        error.value = null;
+        addLeagueFieldOpen.value = null;
+        addLeagueOpen.value = true;
+      }
+      function closeAddLeagueModal() {
+        addLeagueOpen.value = false;
+        addLeagueFieldOpen.value = null;
+      }
+      function toggleAddLeagueField(field) {
+        addLeagueFieldOpen.value = addLeagueFieldOpen.value === field ? null : field;
+      }
+      /** Selector día/tarde/noche: no cambia el tema (acento) elegido, solo
+       *  el modo — cualquiera de los 4 temas puede ir en día, tarde o noche. */
+      function setMode(m) {
+        if (m === mode.value) return;
+        mode.value = m;
+        savePrefs();
+      }
+      /** Atajo rápido en la cabecera: alterna solo entre día y noche (el modo
+       *  Tarde sigue disponible en Ajustes, pero no forma parte de este
+       *  interruptor de dos estados). */
+      function toggleDayNight() {
+        setMode(mode.value === "day" ? "night" : "day");
+      }
+      function toggleFavoriteWallpaper() {
+        useFavoriteWallpaper.value = !useFavoriteWallpaper.value;
+        savePrefs();
+      }
+      /** El slider llama a esto en cada movimiento (solo actualiza, para que se
+       *  vea en directo) y a commitWallpaperOpacity al soltar (para persistir). */
+      function setWallpaperOpacity(v) { wallpaperOpacity.value = Math.max(0, Math.min(100, Number(v) || 0)); }
+      function commitWallpaperOpacity() { savePrefs(); }
+
+      function loadUser() {
+        try {
+          var raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return false;
+          var data = JSON.parse(raw);
+          email.value = data.email || "";
+          userName.value = data.userName || "";
+          avatarUrl.value = data.avatarUrl || "";
+          favoritas.value = (data.favoritas || []).map(function (f) {
+            if (!f.alias) f.alias = "";
+            if (!f.favTeam) f.favTeam = "";
+            if (!f.favTeamEscudo) f.favTeamEscudo = "";
+            return f;
+          });
+          // Migración desde el antiguo "equipo favorito" único y global
+          // (versiones anteriores de la app, antes de que fuera por liga):
+          // si queda guardado y la primera liga todavía no tiene uno propio,
+          // se traslada ahí una sola vez.
+          if ((data.favoriteTeam || data.favoriteTeamEscudo) && favoritas.value[0] && !favoritas.value[0].favTeam) {
+            favoritas.value[0].favTeam = data.favoriteTeam || "";
+            favoritas.value[0].favTeamEscudo = data.favoriteTeamEscudo || "";
+          }
+          return !!(data.favoritas && data.favoritas.length);
+        } catch (e) { return false; }
+      }
+      /** Solo la parte local de saveUser() (sin subir nada a Firestore).
+       *  La usa restoreFromEmailIfAny() para poder guardar el email escrito
+       *  —necesario para que pullUserData() sepa a qué docId mirar— sin
+       *  arriesgarse a que un push automático con favoritas todavía vacío
+       *  sobrescriba en Firestore las ligas que estamos a punto de
+       *  comprobar/restaurar. */
+      function persistUserLocal() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          email: email.value.trim(),
+          userName: (userName.value || "").trim(),
+          avatarUrl: avatarUrl.value || "",
+          favoritas: favoritas.value
+        }));
+      }
+      function saveUser() {
+        persistUserLocal();
+        syncToFirestore();
+      }
+      /** Sube a Firestore lo que acabamos de guardar en local, sin bloquear
+       *  ni romper nada si Firestore no está disponible (sin conexión, aún
+       *  no activado, reglas no desplegadas...): local siempre manda, esto es
+       *  solo una copia de seguridad/sincronización en segundo plano.
+       *  whenSyncReady espera a que firestore-sync.js (módulo diferido) haya
+       *  terminado de cargar — llamado desde trackVisit() en el arranque,
+       *  window.NouFutbolCATSync casi seguro todavía no existe. */
+      function syncToFirestore() {
+        whenSyncReady(function (sync) {
+          if (!sync || !sync.ENABLED || typeof sync.pushUserData !== "function") {
+            syncStatus.state = "disabled";
+            syncStatus.message = "";
+            syncStatus.at = Date.now();
+            return;
+          }
+          sync.pushUserData().then(function () {
+            syncStatus.state = "ok";
+            syncStatus.message = "";
+            syncStatus.at = Date.now();
+          }).catch(function (e) {
+            console.warn("Firestore sync falló (se sigue usando local):", e);
+            syncStatus.state = "error";
+            syncStatus.message = (e && (e.code || e.message)) || String(e);
+            syncStatus.at = Date.now();
+          });
+        });
+      }
+      /** Apunta la liga recién añadida en el registro compartido leagues/
+       *  (ver registerFollowedLeague en firestore-sync.js) para que el panel
+       *  de admin sepa qué ligas escanear en busca de equipos sin escudo. No
+       *  bloquea nada si falla: como con el resto de la sincronización, la
+       *  app sigue funcionando en local aunque esto no llegue a guardarse. */
+      var registeredLeagueKeysThisSession = {}; // evita reescribir el mismo doc en cada cambio de pestaña/jornada dentro de la misma sesión
+      function registerFollowedLeague(league) {
+        if (!league || !league.key || registeredLeagueKeysThisSession[league.key]) return;
+        registeredLeagueKeysThisSession[league.key] = true;
+        whenSyncReady(function (sync) {
+          if (!sync || !sync.ENABLED || typeof sync.registerFollowedLeague !== "function") return;
+          sync.registerFollowedLeague(league).catch(function (e) {
+            console.warn("No se ha podido registrar la liga (se sigue usando local):", e);
+          });
+        });
+      }
+      /** Foto de perfil: se recorta a un cuadrado centrado y se reduce a
+       *  160x160 antes de guardarla, para que quepa cómoda en localStorage. */
+      function triggerAvatarPicker() {
+        var el = document.getElementById("avatarFileInput");
+        if (el) el.click();
+      }
+      function onAvatarFileChange(e) {
+        var file = e.target.files && e.target.files[0];
+        e.target.value = ""; // permite volver a elegir el mismo archivo más adelante
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+          var img = new Image();
+          img.onload = function () {
+            var size = 160;
+            var canvas = document.createElement("canvas");
+            canvas.width = size; canvas.height = size;
+            var ctx = canvas.getContext("2d");
+            var side = Math.min(img.width, img.height);
+            var sx = (img.width - side) / 2, sy = (img.height - side) / 2;
+            ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+            avatarUrl.value = canvas.toDataURL("image/jpeg", 0.85);
+            saveUser();
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+
+      function loadTemporadas() {
+        return fcfFetch("/temporadas").then(function (data) {
+          temporadas.value = (data || []).filter(function (x) {
+            return ALLOWED_SEASONS[String(x.value)];
+          });
+          if (temporadas.value.length && !selTemporada.value) {
+            selTemporada.value = temporadas.value[0].value;
+          }
+        });
+      }
+      function loadDisciplinas() {
+        return fcfFetch("/disciplines").then(function (data) {
+          var map = {};
+          (data || []).forEach(function (d) { map[String(d.value)] = d; });
+          var ordered = [];
+          DISC_ORDER.forEach(function (id) {
+            if (map[id]) ordered.push(map[id]);
+          });
+          disciplinas.value = ordered;
+          if (ordered.length && !selDisciplina.value) {
+            selDisciplina.value = ordered[0].value; // Femení primero
+          }
+        });
+      }
+      // Contadores para descartar respuestas que llegan tarde y ya no
+      // corresponden a la temporada/disciplina/competición seleccionada
+      // actualmente (p. ej. el usuario cambia dos veces seguidas antes de
+      // que responda la primera petición): sin esto, una respuesta antigua
+      // podía "resucitar" y pisar el resultado correcto de la más reciente.
+      var competicionsReqId = 0;
+      var gruposReqId = 0;
+
+      function loadCompeticions() {
+        competicions.value = []; grupos.value = []; selCompeticio.value = ""; selGrupo.value = "";
+        competicionsLoadError.value = false; gruposLoadError.value = false;
+        if (!selTemporada.value || !selDisciplina.value) return Promise.resolve();
+        var reqId = ++competicionsReqId;
+        competicionsLoading.value = true;
+        return fcfFetch("/competicions?disciplinaId=" + selDisciplina.value + "&temporada=" + selTemporada.value)
+          .then(function (data) {
+            if (reqId !== competicionsReqId) return; // ya no es la selección actual
+            var list = (data || []).filter(function (c) {
+              return !COMP_EXCLUDE.test(c.label || "");
+            });
+            if (selDisciplina.value === FEMENI_DISC_ID) {
+              list = list.filter(function (c) {
+                return !FEMENI_COMP_EXCLUDE.test(normalizeTeamName(c.label || ""));
+              });
+            } else {
+              var normal = [], ascens = [];
+              list.forEach(function (c) {
+                (ASCENS_MATCH.test(normalizeTeamName(c.label || "")) ? ascens : normal).push(c);
+              });
+              list = normal.concat(ascens);
+            }
+            competicions.value = list;
+          })
+          .catch(function (e) {
+            if (reqId !== competicionsReqId) return;
+            console.error("[loadCompeticions] No se han podido cargar las competiciones:", e && e.message ? e.message : e);
+            competicions.value = [];
+            competicionsLoadError.value = true;
+          })
+          .then(function () { if (reqId === competicionsReqId) competicionsLoading.value = false; });
+      }
+      function loadGrupos() {
+        grupos.value = []; selGrupo.value = ""; gruposLoadError.value = false;
+        if (!selCompeticio.value) return Promise.resolve();
+        var reqId = ++gruposReqId;
+        gruposLoading.value = true;
+        return fcfFetch("/grupos?competicioId=" + selCompeticio.value)
+          .then(function (data) {
+            if (reqId !== gruposReqId) return;
+            grupos.value = data || [];
+          })
+          .catch(function (e) {
+            if (reqId !== gruposReqId) return;
+            console.error("[loadGrupos] No se han podido cargar los grupos de la competición " + selCompeticio.value + ":", e && e.message ? e.message : e);
+            grupos.value = [];
+            gruposLoadError.value = true;
+          })
+          .then(function () { if (reqId === gruposReqId) gruposLoading.value = false; });
+      }
+      watch(selTemporada, function () { loadCompeticions(); });
+      watch(selDisciplina, function () { loadCompeticions(); });
+      watch(selCompeticio, function () { loadGrupos(); });
+
+      function labelOf(list, value) {
+        for (var i = 0; i < list.length; i++) if (list[i].value === value) return list[i].label;
+        return value;
+      }
+
+      function addFavorite() {
+        error.value = null;
+        var em = email.value.trim();
+        if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) {
+          error.value = t.value.invalidEmail; return;
+        }
+        if (!selTemporada.value || !selDisciplina.value || !selCompeticio.value || !selGrupo.value) {
+          error.value = t.value.required; return;
+        }
+        if (favoritas.value.length >= 5) { error.value = t.value.maxFavorites; return; }
+        var key = selTemporada.value + "-" + selCompeticio.value + "-" + selGrupo.value;
+        for (var i = 0; i < favoritas.value.length; i++) {
+          if (favoritas.value[i].key === key) { error.value = t.value.alreadyAdded; return; }
+        }
+        var newLeague = {
+          key: key,
+          alias: "",
+          favTeam: "", favTeamEscudo: "",
+          temporadaId: selTemporada.value, temporadaLabel: labelOf(temporadas.value, selTemporada.value),
+          disciplinaId: selDisciplina.value, disciplinaLabel: labelOf(disciplinas.value, selDisciplina.value),
+          competicioId: selCompeticio.value, competicioLabel: labelOf(competicions.value, selCompeticio.value),
+          grupId: selGrupo.value, grupLabel: labelOf(grupos.value, selGrupo.value)
+        };
+        favoritas.value.push(newLeague);
+        registerFollowedLeague(newLeague);
+        aliasModalIdx.value = favoritas.value.length - 1;
+        aliasModalDraft.value = "";
+        aliasModalOpen.value = true;
+        saveUser();
+        activeLeagueIdx.value = favoritas.value.length - 1;
+        selGrupo.value = "";
+        addLeagueOpen.value = false;
+        activeTab.value = "standings";
+        loadLeagueData();
+      }
+      /** Botón "Comparteix aquesta lliga": genera el enlace directamente a
+       *  partir de los datos que ya tenemos (nada de escribir IDs a mano) y
+       *  lo pone en manos del usuario del modo más fácil posible según el
+       *  dispositivo — panel nativo de compartir en móvil (WhatsApp, etc.),
+       *  o copiarlo al portapapeles en escritorio. Necesita Firestore (para
+       *  el código corto, ver createShareLink), así que es asíncrono. */
+      function shareLeague(league) {
+        var payload = {
+          temporadaId: league.temporadaId, temporadaLabel: league.temporadaLabel,
+          disciplinaId: league.disciplinaId, disciplinaLabel: league.disciplinaLabel,
+          competicioId: league.competicioId, competicioLabel: league.competicioLabel,
+          grupId: league.grupId, grupLabel: league.grupLabel
+        };
+        whenSyncReady(function (sync) {
+          if (!sync || !sync.ENABLED || typeof sync.createShareLink !== "function") {
+            error.value = t.value.shareLinkError;
+            return;
+          }
+          sync.createShareLink(payload).then(function (code) {
+            var url = location.origin + location.pathname + "?j=" + code;
+            if (navigator.share) {
+              navigator.share({ title: t.value.appName, text: t.value.shareLeagueText, url: url }).catch(function () {});
+              return;
+            }
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(url)
+                .then(function () { error.value = t.value.shareLinkCopied; })
+                .catch(function () { error.value = url; });
+            } else {
+              error.value = url;
+            }
+          }).catch(function (e) {
+            console.error("[shareLeague] No se pudo crear el enlace corto:", e);
+            error.value = t.value.shareLinkError;
+          });
+        });
+      }
+      /** Si la URL trae "?j=CÓDIGO", añade esa liga automáticamente (mismo
+       *  camino que addFavorite, pero sin pasar por los desplegables de
+       *  temporada/disciplina/competició/grup) — así un enlace compartido
+       *  desde otro usuario deja la liga lista sin que quien lo abre tenga
+       *  que tocar nada. joinedLeagueViaLink evita que closeWelcomeModal
+       *  reabra encima el modal de "Afegir lliga" cuando ya no hace falta.
+       *  Devuelve una promesa (resuelta ya mismo si no hay "?j=" en la URL)
+       *  porque ahora resolver el código requiere una consulta a Firestore
+       *  — el onMounted() de arranque espera a que termine antes de decidir
+       *  si toca abrir el modal de bienvenida, igual que antes. */
+      var joinedLeagueViaLink = false;
+      function handleJoinFromLink() {
+        var params = new URLSearchParams(location.search);
+        var code = params.get("j");
+        if (!code) return Promise.resolve();
+        // Se limpia siempre, tanto si sale bien como si no: recargar la
+        // página no debe volver a intentarlo ni dejar el parámetro visible.
+        history.replaceState(null, "", location.pathname);
+        return new Promise(function (resolve) {
+          whenSyncReady(function (sync) {
+            if (!sync || !sync.ENABLED || typeof sync.resolveShareLink !== "function") { resolve(); return; }
+            sync.resolveShareLink(code).then(function (payload) {
+              if (!payload || !payload.temporadaId || !payload.competicioId || !payload.grupId) { resolve(); return; }
+              var key = payload.temporadaId + "-" + payload.competicioId + "-" + payload.grupId;
+              for (var i = 0; i < favoritas.value.length; i++) {
+                if (favoritas.value[i].key === key) { activeLeagueIdx.value = i; resolve(); return; }
+              }
+              if (favoritas.value.length >= 5) { error.value = t.value.maxFavorites; resolve(); return; }
+              var newLeague = {
+                key: key, alias: "", favTeam: "", favTeamEscudo: "",
+                temporadaId: payload.temporadaId, temporadaLabel: payload.temporadaLabel || "",
+                disciplinaId: payload.disciplinaId || "", disciplinaLabel: payload.disciplinaLabel || "",
+                competicioId: payload.competicioId, competicioLabel: payload.competicioLabel || "",
+                grupId: payload.grupId, grupLabel: payload.grupLabel || ""
+              };
+              favoritas.value.push(newLeague);
+              registerFollowedLeague(newLeague);
+              saveUser();
+              activeLeagueIdx.value = favoritas.value.length - 1;
+              joinedLeagueViaLink = true;
+              if (localStorage.getItem(ONBOARDED_KEY)) {
+                // Usuario que ya conocía la app: puede ver el modal de alias
+                // al instante, no hay bienvenida de por medio que lo tape.
+                aliasModalIdx.value = favoritas.value.length - 1;
+                aliasModalDraft.value = "";
+                aliasModalOpen.value = true;
+              }
+              resolve();
+            }).catch(function () { resolve(); });
+          });
+        });
+      }
+      /** Modal que se abre justo tras añadir una liga, para ofrecer ponerle
+       *  un alias sin tener que entrar luego a editarla a mano. El equipo
+       *  favorito ya no se pide aquí: se elige cuando el usuario quiera,
+       *  desde el apartado "Equipo favorito" de Ajustes. */
+      function closeAliasModal(save) {
+        if (save && aliasModalIdx.value != null) {
+          var f = favoritas.value[aliasModalIdx.value];
+          if (f) { f.alias = (aliasModalDraft.value || "").trim().slice(0, 30); saveUser(); }
+        }
+        aliasModalOpen.value = false;
+      }
+
+      function requestRemove(idx) { confirmDeleteIdx.value = idx; }
+      function cancelRemove() { confirmDeleteIdx.value = null; }
+      function confirmRemove() {
+        var idx = confirmDeleteIdx.value;
+        confirmDeleteIdx.value = null;
+        if (idx == null) return;
+        var removedKey = favoritas.value[idx] && favoritas.value[idx].key;
+        favoritas.value.splice(idx, 1);
+        if (removedKey) { delete teamDirectoryLeagues[removedKey]; rebuildTeamDirectory(); }
+        if (activeLeagueIdx.value >= favoritas.value.length) {
+          activeLeagueIdx.value = Math.max(0, favoritas.value.length - 1);
+        }
+        saveUser();
+        if (favoritas.value.length) loadLeagueData();
+        else {
+          partidos.value = {};
+          standings.value = [];
+        }
+      }
+
+      function startEditAlias(idx) {
+        aliasEditIdx.value = idx;
+        aliasDraft.value = favoritas.value[idx].alias || "";
+      }
+      function saveAlias() {
+        var idx = aliasEditIdx.value;
+        if (idx == null) return;
+        favoritas.value[idx].alias = (aliasDraft.value || "").trim();
+        aliasEditIdx.value = null;
+        aliasDraft.value = "";
+        saveUser();
+      }
+      function cancelAlias() {
+        aliasEditIdx.value = null;
+        aliasDraft.value = "";
+      }
+
+      /** Modal de perfil: nombre de usuario + email juntos, abierto desde la
+       *  cabecera de Ajustes (donde ya se muestran ambos datos). */
+      function openNameModal() {
+        nameDraft.value = userName.value || "";
+        emailDraft.value = email.value || "";
+        nameModalOpen.value = true;
+      }
+      function closeNameModal() { nameModalOpen.value = false; }
+      /** Modal de contacto: mensaje libre a admin, guardado en Firestore
+       *  (messages/, ver sendMessageToAdmin en firestore-sync.js). A
+       *  diferencia de saveUser()/syncToFirestore(), esto NO es un envío en
+       *  segundo plano silencioso — es la acción completa que pide el
+       *  usuario, así que si falla se le avisa de verdad (reutilizando
+       *  error.value, igual que el resto de mensajes de esta app). */
+      function openContactModal() { contactDraft.value = ""; contactModalOpen.value = true; }
+      function closeContactModal() { if (!contactSending.value) contactModalOpen.value = false; }
+      function sendContactMessage() {
+        var text = (contactDraft.value || "").trim();
+        if (!text) { error.value = t.value.contactEmpty; return; }
+        contactSending.value = true;
+        whenSyncReady(function (sync) {
+          if (!sync || !sync.ENABLED || typeof sync.sendMessageToAdmin !== "function") {
+            contactSending.value = false;
+            error.value = t.value.contactError;
+            return;
+          }
+          sync.sendMessageToAdmin(text).then(function () {
+            contactSending.value = false;
+            contactModalOpen.value = false;
+            contactDraft.value = "";
+            error.value = t.value.contactSent;
+          }).catch(function (e) {
+            console.error("[contacto] No se pudo enviar el mensaje:", e);
+            contactSending.value = false;
+            error.value = t.value.contactError;
+          });
+        });
+      }
+      /** Si el usuario acaba de escribir un email y este dispositivo no tiene
+       *  ninguna liga (típico justo tras borrar datos del navegador o
+       *  reinstalar la app), comprueba si ese email ya tenía datos guardados
+       *  en Firestore de otra sesión/dispositivo y, si los hay, los
+       *  restaura — así el email sirve de verdad para "recuperar mis
+       *  datos", no solo como campo de perfil. Restauramos ligas y perfil
+       *  (lo que el usuario echa en falta); racha/logros y preferencias
+       *  visuales se quedan por dispositivo, como el resto de la app.
+       *
+       *  IMPORTANTE: aquí NO se debe llamar a saveUser() antes de intentar
+       *  la restauración — saveUser() hace push (con favoritas todavía
+       *  vacío en este momento) y, aunque es un merge, en Firestore un
+       *  array de un merge se SUSTITUYE entero, así que ese push
+       *  "de más" borraría justo las ligas que estamos a punto de
+       *  comprobar. Por eso el llamante usa persistUserLocal() (sin push) y
+       *  el push real se hace aquí UNA sola vez, después de resolver si
+       *  había algo que restaurar o no. */
+      function restoreFromEmailIfAny() {
+        whenSyncReady(function (sync) {
+          if (!sync || !sync.ENABLED || typeof sync.pullUserData !== "function") {
+            console.warn("[restoreFromEmailIfAny] Firestore sync no disponible (sync.ENABLED=" + (sync && sync.ENABLED) + "); no se puede comprobar si había datos previos.");
+            saveUser();
+            return;
+          }
+          if (favoritas.value.length) { saveUser(); return; } // pudo añadir una liga mientras tanto
+          console.info("[restoreFromEmailIfAny] Comprobando si " + email.value + " tiene datos guardados en Firestore…");
+          sync.pullUserData().then(function (data) {
+            console.info("[restoreFromEmailIfAny] Resultado:", data ? "documento encontrado" : "no había ningún documento con ese email todavía", data);
+            if (!data || favoritas.value.length) return;
+            var restoredSomething = false;
+            if (data.favoritas && data.favoritas.length) {
+              favoritas.value = data.favoritas.map(function (f) {
+                if (!f.alias) f.alias = "";
+                if (!f.favTeam) f.favTeam = "";
+                if (!f.favTeamEscudo) f.favTeamEscudo = "";
+                return f;
+              });
+              addLeagueOpen.value = false;
+              aliasModalOpen.value = false;
+              restoredSomething = true;
+            }
+            if (data.profile && data.profile.userName && !userName.value) userName.value = data.profile.userName;
+            if (data.profile && data.profile.avatarUrl && !avatarUrl.value) avatarUrl.value = data.profile.avatarUrl;
+            // Preferencias visuales (tema, color, tipografía, estilo de barra
+            // inferior/FAB/etiquetas de liga) e idioma: el usuario también las
+            // echa en falta al identificarse en un dispositivo nuevo, así que
+            // se restauran junto con las ligas, no solo el perfil.
+            if (data.prefs) {
+              applyPrefsObject(data.prefs);
+              persistPrefsLocal();
+              applyTheme(themeId.value, mode.value);
+              applyFontPrefs();
+              restoredSomething = true;
+            }
+            if (data.lang === "es" || data.lang === "cat") {
+              lang.value = data.lang;
+              localStorage.setItem("newfutbolcat_lang", data.lang);
+            }
+            if (restoredSomething) {
+              console.info("[restoreFromEmailIfAny] Ligas/preferencias restauradas correctamente.");
+              error.value = t.value.restoredFromCloud;
+            }
+          }).catch(function (e) {
+            console.warn("[restoreFromEmailIfAny] No se pudo comprobar si había datos previos (revisa las reglas de seguridad de users/ en Firestore si esto pasa siempre):", e);
+          }).then(function () {
+            saveUser(); // sube el estado final (restaurado o no) — aquí sí es seguro
+          });
+        });
+      }
+      /** A diferencia de restoreFromEmailIfAny() (que solo actúa la primera
+       *  vez, con favoritas local vacío), esta se llama en CADA arranque de
+       *  la app si ya hay un email guardado — para que los cambios hechos
+       *  desde OTRO dispositivo (cambiar de equipo, añadir una liga, la
+       *  foto, el tema...) también se vean aquí sin tener que "recuperar
+       *  cuenta" a mano cada vez. La nube manda: si hay un documento con
+       *  datos, sustituye lo local por lo que haya en Firestore. Para un
+       *  único usuario en varios dispositivos (el caso real de esta app,
+       *  sin varias personas editando a la vez) esto es más simple y
+       *  predecible que intentar fusionar cambios de los dos lados. */
+      function pullLatestFromCloudOnLoad() {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value)) return Promise.resolve();
+        return new Promise(function (resolve) {
+        whenSyncReady(function (sync) {
+          if (!sync || !sync.ENABLED || typeof sync.pullUserData !== "function") { resolve(); return; }
+          sync.pullUserData().then(function (data) {
+            if (!data) return;
+            var favoritasChanged = false;
+            if (data.favoritas) {
+              var restored = data.favoritas.map(function (f) {
+                if (!f.alias) f.alias = "";
+                if (!f.favTeam) f.favTeam = "";
+                if (!f.favTeamEscudo) f.favTeamEscudo = "";
+                return f;
+              });
+              if (JSON.stringify(restored) !== JSON.stringify(favoritas.value)) {
+                favoritas.value = restored;
+                favoritasChanged = true;
+              }
+            }
+            if (data.profile) {
+              if (data.profile.userName != null) userName.value = data.profile.userName;
+              if (data.profile.avatarUrl != null) avatarUrl.value = data.profile.avatarUrl;
+            }
+            if (data.prefs) {
+              applyPrefsObject(data.prefs);
+              persistPrefsLocal();
+              applyTheme(themeId.value, mode.value);
+              applyFontPrefs();
+            }
+            if (data.lang === "es" || data.lang === "cat") {
+              lang.value = data.lang;
+              localStorage.setItem("newfutbolcat_lang", data.lang);
+            }
+            persistUserLocal();
+            if (favoritasChanged) {
+              if (activeLeagueIdx.value >= favoritas.value.length) activeLeagueIdx.value = 0;
+              if (favoritas.value.length) loadLeagueData();
+            }
+          }).catch(function (e) {
+            console.warn("[pullLatestFromCloudOnLoad] No se pudo comprobar cambios recientes en la nube:", e);
+          }).then(function () { resolve(); });
+        });
+        });
+      }
+      /** Cierra el modal de bienvenida: el nombre y el email son opcionales,
+       *  así que se guardan tal cual (vacíos o no) y abrimos "Añadir liga"
+       *  para guiar al usuario hacia el siguiente paso. */
+      function closeWelcomeModal() {
+        welcomeModalOpen.value = false;
+        userName.value = (userName.value || "").trim().slice(0, 24);
+        email.value = (email.value || "").trim();
+        var hadNoLeagues = !favoritas.value.length;
+        var validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value);
+        if (hadNoLeagues && validEmail && !joinedLeagueViaLink) {
+          persistUserLocal();
+          restoreFromEmailIfAny();
+        } else {
+          saveUser();
+        }
+        if (joinedLeagueViaLink && favoritas.value.length) {
+          // Ya tiene una liga (recién unida por enlace compartido): mejor
+          // ofrecerle ponerle alias que el flujo de "Afegir lliga" a mano.
+          aliasModalIdx.value = favoritas.value.length - 1;
+          aliasModalDraft.value = "";
+          aliasModalOpen.value = true;
+        } else if (!joinedLeagueViaLink) {
+          addLeagueOpen.value = true;
+        }
+      }
+      function saveName() {
+        var em = (emailDraft.value || "").trim();
+        if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) {
+          error.value = t.value.invalidEmail;
+          return;
+        }
+        var hadNoLeagues = !favoritas.value.length;
+        userName.value = (nameDraft.value || "").trim().slice(0, 24);
+        email.value = em;
+        nameModalOpen.value = false;
+        if (hadNoLeagues && em) {
+          persistUserLocal();
+          restoreFromEmailIfAny();
+        } else {
+          saveUser();
+        }
+      }
+
+      function toggleLeagueMenu() { leagueMenuOpen.value = !leagueMenuOpen.value; }
+
+      /** Busca el escudo de "teamName" dentro de UNA liga en concreto: si es
+       *  la liga activa, primero en standings/partidos (recién cargados, más
+       *  fiables que la caché); si no, en la caché del directorio de esa
+       *  liga (teamDirectoryLeagues, ver loadTeamDirectory). Como último
+       *  recurso, un escudo corregido a mano (config/escudoOverrides) sirve
+       *  para cualquier liga, ya que va por nombre de equipo. */
+      function findEscudoForTeamInLeague(league, teamName) {
+        if (!league || !teamName) return null;
+        // El override manda siempre que exista, ANTES de mirar el dato de la
+        // FCF: un admin solo lo añade cuando ya sabe que la FCF va mal para
+        // ese equipo — y "va mal" incluye un campo escudo NO vacío que
+        // apunta a una imagen rota (visto de verdad con Cambrils/Prat: el
+        // JSON trae un nombre de archivo, pero esa imagen da 404 en el
+        // propio servidor de la FCF). Si se comprobara el override al final,
+        // como antes, ese campo "no vacío pero roto" ganaría siempre y el
+        // override nunca se llegaría a usar.
+        var override = overrideEscudoFor(teamName);
+        if (override) return override;
+        if (activeLeague.value && league.key === activeLeague.value.key) {
+          for (var i = 0; i < standings.value.length; i++) {
+            if (teamNameMatches(standings.value[i].name, teamName)) {
+              if (standings.value[i].escudo) return standings.value[i].escudo;
+              break;
+            }
+          }
+          var keys = Object.keys(partidos.value || {});
+          for (var k = 0; k < keys.length; k++) {
+            var arr = partidos.value[keys[k]] || [];
+            for (var j = 0; j < arr.length; j++) {
+              var m = arr[j];
+              if (teamNameMatches(m.NOMBRE_CASA, teamName) && m.ESCUDO_CASA) return m.ESCUDO_CASA;
+              if (teamNameMatches(m.NOMBRE_FUERA, teamName) && m.ESCUDO_FUERA) return m.ESCUDO_FUERA;
+            }
+          }
+        }
+        var list = teamDirectoryLeagues[league.key] || [];
+        for (var n = 0; n < list.length; n++) {
+          if (teamNameMatches(list[n].name, teamName) && list[n].escudo) return list[n].escudo;
+        }
+        return null;
+      }
+      /** Recalcula el escudo de cada liga con equipo favorito. Se llama tras
+       *  cargar datos de la liga activa, tras indexar el directorio de otra
+       *  liga, y tras guardar/editar un favorito — así cada liga acaba
+       *  teniendo su propio escudo de fondo en cuanto hay datos suficientes
+       *  para encontrarlo, sin esperar a que el usuario la visite. */
+      function loadEscudoWatchList() {
+        try { return JSON.parse(localStorage.getItem(ESCUDO_WATCH_KEY) || "{}"); } catch (e) { return {}; }
+      }
+      function saveEscudoWatchList(list) {
+        try { localStorage.setItem(ESCUDO_WATCH_KEY, JSON.stringify(list)); } catch (e) {}
+      }
+      /** Además de recalcular el escudo de cada liga, lleva la cuenta de qué
+       *  ligas tenían favorito sin escudo ("en observación"): si una de ellas
+       *  consigue escudo (normalmente porque el admin lo ha añadido a mano en
+       *  config/escudoOverrides), se enciende el aviso de Ajustes — ver
+       *  escudoBadgeUnseen y markEscudoBadgeSeen. */
+      function refreshLeagueFavoriteEscudos() {
+        var watch = loadEscudoWatchList();
+        var watchChanged = false;
+        var justResolved = false;
+        favoritas.value.forEach(function (league) {
+          if (!league.favTeam) {
+            if (league.favTeamEscudo) league.favTeamEscudo = "";
+            if (watch[league.key]) { delete watch[league.key]; watchChanged = true; }
+            return;
+          }
+          var found = findEscudoForTeamInLeague(league, league.favTeam);
+          if (found && found !== league.favTeamEscudo) league.favTeamEscudo = found;
+          if (league.favTeamEscudo) {
+            if (watch[league.key]) { delete watch[league.key]; watchChanged = true; justResolved = true; }
+          } else if (!watch[league.key]) {
+            watch[league.key] = true; watchChanged = true;
+          }
+        });
+        if (watchChanged) saveEscudoWatchList(watch);
+        // Si ya está en Ajustes cuando se resuelve, se da por visto al
+        // instante: si no, watch(activeTab, ...) solo marca "visto" al
+        // CAMBIAR a esa pestaña, así que alguien que ya estuviera ahí viendo
+        // Ajustes cuando se resuelve un escudo (o que abre la app
+        // directamente en Ajustes) se encontraba el punto encendido sin
+        // ninguna forma de que desapareciera sin salir y volver a entrar.
+        if (justResolved && activeTab.value !== "settings") {
+          escudoBadgeUnseen.value = true;
+          try { localStorage.setItem(ESCUDO_BADGE_KEY, "1"); } catch (e) {}
+        }
+      }
+      function markEscudoBadgeSeen() {
+        if (!escudoBadgeUnseen.value) return;
+        escudoBadgeUnseen.value = false;
+        try { localStorage.removeItem(ESCUDO_BADGE_KEY); } catch (e) {}
+      }
+      watch([standings, teamDirectory], refreshLeagueFavoriteEscudos);
+
+      function readEscudoDismissals() {
+        try { return JSON.parse(localStorage.getItem(ESCUDO_DISMISS_KEY) || "{}"); } catch (e) { return {}; }
+      }
+      /** Buscador de escudo aparcado (ESCUDO_SEARCH_FEATURE_ENABLED = false):
+       *  cuando se reactive, ofrece buscar el escudo del equipo favorito de
+       *  la liga que se esté viendo en ese momento (activeLeague), ya que el
+       *  favorito ahora es por liga en vez de un único valor global. */
+      function checkFavoriteEscudoMissing() {
+        if (!ESCUDO_SEARCH_FEATURE_ENABLED) { escudoSearchModalOpen.value = false; return; }
+        var league = activeLeague.value;
+        if (!league || !league.favTeam || league.favTeamEscudo || escudoOverridesData === null) {
+          escudoSearchModalOpen.value = false;
+          return;
+        }
+        var key = normalizeTeamName(league.favTeam);
+        if (!key) return;
+        var dismissedAt = readEscudoDismissals()[key];
+        if (dismissedAt != null && visitCount.value - dismissedAt < ESCUDO_REPROMPT_VISITS) return;
+        escudoSearchStep.value = "ask";
+        escudoSearchModalOpen.value = true;
+      }
+      /** Paso "ask" → "Sí, buscar": lanza la búsqueda con el nombre del
+       *  favorito de la liga activa. */
+      function confirmSearchEscudo() {
+        var league = activeLeague.value;
+        if (!league) return;
+        escudoSearchStep.value = "results";
+        escudoSearchResults.value = [];
+        escudoSearchError.value = false;
+        escudoSearchLoading.value = true;
+        searchClubs(league.favTeam)
+          .then(function (results) { escudoSearchResults.value = results; })
+          .catch(function () { escudoSearchError.value = true; })
+          .then(function () { escudoSearchLoading.value = false; });
+      }
+      /** "Ara no": no se vuelve a ofrecer para este equipo hasta que pasen
+       *  ESCUDO_REPROMPT_VISITS visitas más (ver checkFavoriteEscudoMissing). */
+      function dismissEscudoSearch() {
+        var league = activeLeague.value;
+        var key = league && normalizeTeamName(league.favTeam);
+        if (key) {
+          var dismissed = readEscudoDismissals();
+          dismissed[key] = visitCount.value;
+          try { localStorage.setItem(ESCUDO_DISMISS_KEY, JSON.stringify(dismissed)); } catch (e) {}
+        }
+        escudoSearchModalOpen.value = false;
+      }
+      /** El usuario confirma el escudo correcto de entre los resultados: se
+       *  aplica al instante al favorito de la liga activa y se guarda en
+       *  config/escudoOverrides para que ningún otro usuario de ese equipo
+       *  vuelva a ver este mismo problema. */
+      function selectEscudoCandidate(candidate) {
+        var league = activeLeague.value;
+        if (!league || !candidate || !candidate.escudoUrl) return;
+        league.favTeamEscudo = candidate.escudoUrl;
+        saveUser();
+        var key = normalizeTeamName(league.favTeam);
+        whenSyncReady(function (sync) {
+          if (!sync || !sync.ENABLED || typeof sync.saveEscudoOverride !== "function") return;
+          sync.saveEscudoOverride(key, candidate.escudoUrl).catch(function (e) {
+            console.warn("No se ha podido guardar el escudo confirmado (se sigue usando local):", e);
+          });
+        });
+        escudoSearchModalOpen.value = false;
+      }
+
+      var teamDirectoryLeagues = {}; // caché interna: leagueKey -> [{name, escudo}], solo se rellena si la petición tuvo éxito
+      var teamDirectoryPending = {}; // leagueKey -> true mientras su petición está en curso (evita pedirla dos veces a la vez)
+      /** Reconstruye la lista plana y sin duplicados de equipos para el
+       *  autocompletado, a partir de la caché de ligas ya indexadas. */
+      /** Un mismo equipo puede aparecer en varias ligas seguidas; si la
+       *  primera que se indexa no trae escudo pero otra sí, nos quedábamos
+       *  con la copia sin escudo solo por haber llegado primero. Ahora, si
+       *  ya había una entrada sin escudo y aparece otra con escudo, se
+       *  sustituye — conservando el orden original (importa para las
+       *  sugerencias del buscador de equipo favorito). */
+      function rebuildTeamDirectory() {
+        var byName = {};
+        var order = [];
+        Object.keys(teamDirectoryLeagues).forEach(function (key) {
+          (teamDirectoryLeagues[key] || []).forEach(function (tm) {
+            var norm = normalizeTeamName(tm.name);
+            if (!norm) return;
+            if (!byName[norm]) { byName[norm] = tm; order.push(norm); }
+            else if (!byName[norm].escudo && tm.escudo) { byName[norm] = tm; }
+          });
+        });
+        teamDirectory.value = order.map(function (norm) { return byName[norm]; });
+      }
+      /** Indexa (en segundo plano) los equipos de todas las ligas que el
+       *  usuario sigue, para poder sugerirlos mientras escribe su equipo
+       *  favorito. La liga activa se aprovecha directamente de "standings"
+       *  (ya cargada); el resto se piden una sola vez y quedan en caché.
+       *  Si una petición falla (la web de la FCF puede fallar de forma
+       *  intermitente) NO se guarda en caché, para que la próxima vez que
+       *  se llame a esta función (al cambiar de liga, al enfocar el buscador,
+       *  al forzar la recarga) se vuelva a intentar en vez de quedarse coja
+       *  para siempre. */
+      function loadTeamDirectory() {
+        favoritas.value.forEach(function (league) {
+          if (teamDirectoryLeagues[league.key] || teamDirectoryPending[league.key]) return;
+          if (activeLeague.value && league.key === activeLeague.value.key && standings.value.length) {
+            teamDirectoryLeagues[league.key] = standings.value.map(function (r) { return { name: r.name, escudo: r.escudo }; });
+            rebuildTeamDirectory();
+            return;
+          }
+          teamDirectoryPending[league.key] = true;
+          fcfFetch("/partidos?grupId=" + league.grupId)
+            .then(function (data) {
+              teamDirectoryLeagues[league.key] = computeStandings(data || {}).map(function (r) { return { name: r.name, escudo: r.escudo }; });
+              rebuildTeamDirectory();
+            })
+            .catch(function () { /* no se cachea: se reintentará en la próxima llamada */ })
+            .then(function () { teamDirectoryPending[league.key] = false; });
+        });
+      }
+      /** Sugerencias del buscador de equipo favorito: se buscan solo dentro
+       *  del directorio de la liga que se está editando (favTeamEditIdx),
+       *  no en todas las ligas seguidas — un equipo favorito de una liga
+       *  concreta solo puede ser uno de los equipos de esa misma liga. */
+      var favTeamSuggestions = computed(function () {
+        var idx = favTeamEditIdx.value;
+        if (idx == null) return [];
+        var q = normalizeTeamName(favTeamDraft.value || "");
+        if (q.length < 1) return [];
+        var league = favoritas.value[idx];
+        var list = (league && teamDirectoryLeagues[league.key]) || [];
+        var starts = [], contains = [];
+        for (var i = 0; i < list.length; i++) {
+          var tm = list[i];
+          var ni = normalizeTeamName(tm.name).indexOf(q);
+          if (ni === 0) starts.push(tm);
+          else if (ni > 0) contains.push(tm);
+        }
+        return starts.concat(contains).slice(0, 6);
+      });
+      /** El "equipo favorito" resaltado en clasificación/resultados/calendari/
+       *  golejadors es siempre el de la liga que se está viendo (activeLeague),
+       *  ya que esas vistas están scoped a esa liga. */
+      function isFavoriteTeam(name) {
+        var league = activeLeague.value;
+        return !!(league && league.favTeam) && teamNameMatches(name, league.favTeam);
+      }
+      /** Abre el editor de equipo favorito de una liga concreta de la lista
+       *  (mismo patrón que startEditAlias/aliasDraft). */
+      function startFavTeamEdit(idx) {
+        favTeamEditIdx.value = idx;
+        favTeamDraft.value = (favoritas.value[idx] && favoritas.value[idx].favTeam) || "";
+        favTeamSuggestOpen.value = false;
+        loadTeamDirectory(); // asegura que el directorio de esa liga esté indexado para el autocompletado
+      }
+      function cancelFavTeamEdit() {
+        favTeamEditIdx.value = null;
+        favTeamDraft.value = "";
+        favTeamSuggestOpen.value = false;
+      }
+      function saveFavTeamEdit() {
+        var idx = favTeamEditIdx.value;
+        if (idx == null) return;
+        var league = favoritas.value[idx];
+        if (league) {
+          league.favTeam = (favTeamDraft.value || "").trim();
+          if (!league.favTeam) league.favTeamEscudo = "";
+          saveUser();
+          refreshLeagueFavoriteEscudos();
+        }
+        favTeamEditIdx.value = null;
+        favTeamDraft.value = "";
+        favTeamSuggestOpen.value = false;
+      }
+      /** Elegir directamente una sugerencia ya trae el escudo (viene del
+       *  directorio de esa liga), así que se guarda al instante sin esperar
+       *  a refreshLeagueFavoriteEscudos. Si la FCF no tiene escudo para ese
+       *  equipo (tm.escudo vacío) — precisamente el motivo por el que el
+       *  admin puede haber añadido una corrección a mano — se cae a
+       *  overrideEscudoFor, igual que findEscudoForTeamInLeague: si no, un
+       *  equipo recién arreglado por el admin se seguiría guardando sin
+       *  escudo al elegirlo aquí. */
+      function selectFavTeamSuggestion(tm) {
+        var idx = favTeamEditIdx.value;
+        if (idx == null || !favoritas.value[idx]) return;
+        favoritas.value[idx].favTeam = tm.name;
+        favoritas.value[idx].favTeamEscudo = tm.escudo || overrideEscudoFor(tm.name) || "";
+        saveUser();
+        // Reevalúa la lista de "en observación" (ver refreshLeagueFavoriteEscudos):
+        // sin esto, una liga que estuvo marcada como "sin escudo" antes de
+        // elegir este favorito se quedaba en esa lista para siempre, y el
+        // primer resultado normal (standings/teamDirectory) la sacaba de
+        // ahí más tarde encendiendo el aviso de Ajustes sin ningún motivo
+        // real — el "badge fantasma" reportado.
+        refreshLeagueFavoriteEscudos();
+        // Elegir una sugerencia ya es la acción completa (nombre + escudo
+        // vienen juntos): cierra el editor igual que "Guardar", sin obligar
+        // a un segundo toque.
+        favTeamEditIdx.value = null;
+        favTeamDraft.value = "";
+        favTeamSuggestOpen.value = false;
+      }
+      /** Botón "×" del editor: limpia el favorito de esa liga y cierra. */
+      function clearFavTeamEdit() {
+        var idx = favTeamEditIdx.value;
+        if (idx == null || !favoritas.value[idx]) return;
+        favoritas.value[idx].favTeam = "";
+        favoritas.value[idx].favTeamEscudo = "";
+        favTeamDraft.value = "";
+        saveUser();
+        refreshLeagueFavoriteEscudos(); // ver comentario en selectFavTeamSuggestion: saca esta liga de "en observación"
+      }
+
+      function loadLeagueData() {
+        var league = activeLeague.value;
+        if (!league) return;
+        // Además de registrarla al añadirla (addFavorite), la volvemos a
+        // registrar aquí: así las ligas que un usuario ya seguía ANTES de
+        // que existiera este registro (leagues/) se van rellenando solas en
+        // cuanto ese usuario vuelve a abrir la app, sin que el admin tenga
+        // que hacer nada ni el usuario tenga que volver a añadirlas.
+        registerFollowedLeague(league);
+        loading.value = true; error.value = null; partidos.value = {}; standings.value = [];
+        fcfFetch("/partidos?grupId=" + league.grupId)
+          .then(function (data) {
+            partidos.value = data || {};
+            standings.value = computeStandings(partidos.value);
+            selectedJornada.value = jornadas.value[0] || "1";
+            selectedCalJornada.value = jornadas.value[0] || "1";
+            refreshLeagueFavoriteEscudos();
+            loadTeamDirectory();
+            backfillMissingEscudos(); // por si scorers/teamDirectory ya tenían datos de antes (cambio rápido de liga)
+          })
+          .catch(function (e) { error.value = String((e && e.message) || e); })
+          .then(function () { loading.value = false; });
+        loadScorers();
+      }
+      /** Botón de Ajustes para forzar una nueva consulta a la web de la FCF,
+       *  por si los datos mostrados se han quedado desactualizados. */
+      function forceReloadLeague() {
+        if (!activeLeague.value || loading.value) return;
+        loadLeagueData();
+      }
+      /** Goleadores: independiente de "loading"/"error" (que son de partidos/
+       *  clasificación) para que un fallo aquí no tape el resto de la app con
+       *  el banner de error rojo — si falla, la pestaña simplemente queda vacía. */
+      function loadScorers() {
+        var league = activeLeague.value;
+        if (!league) { scorers.value = []; return; }
+        scorersLoading.value = true;
+        fcfFetch("/goleadores?grupId=" + league.grupId + "&temporada=" + league.temporadaId)
+          .then(function (data) { scorers.value = Array.isArray(data) ? data : []; })
+          .catch(function () { scorers.value = []; })
+          .then(function () { scorersLoading.value = false; });
+      }
+      /** La FCF a veces deja el escudo vacío en /partidos para algún equipo
+       *  (en todos sus partidos), pero ese mismo equipo puede traer escudo en
+       *  /goleadores (formato de nombre distinto: por eso se compara con
+       *  teamNameMatches — flexible, ignora orden/puntuación — y NO con una
+       *  igualdad exacta, que fue el bug real por el que este relleno no
+       *  estaba funcionando aunque el dato sí existía) o en la clasificación
+       *  de OTRA liga que el usuario también sigue (teamDirectory, ya
+       *  indexado para el buscador de equipo favorito). Ninguna de las dos
+       *  fuentes pide nada extra a la FCF: ya se cargan en paralelo. */
+      function findEscudoElsewhere(teamName) {
+        for (var i = 0; i < scorers.value.length; i++) {
+          var p = scorers.value[i];
+          if (p && p.escudo && p.nombre_equipo && teamNameMatches(p.nombre_equipo, teamName)) return p.escudo;
+        }
+        for (var j = 0; j < teamDirectory.value.length; j++) {
+          var tm = teamDirectory.value[j];
+          if (tm && tm.escudo && tm.name && teamNameMatches(tm.name, teamName)) return tm.escudo;
+        }
+        return null;
+      }
+      function backfillMissingEscudos() {
+        if (!standings.value.length) return;
+        standings.value.forEach(function (row) {
+          // El override manda siempre que exista, aunque row.escudo ya
+          // tenga algo — ver el comentario de findEscudoForTeamInLeague:
+          // la FCF puede traer un campo NO vacío que apunta a una imagen
+          // rota (Cambrils/Prat), así que "ya tiene algo" no basta para
+          // saltárselo.
+          var override = overrideEscudoFor(row.name);
+          if (override) { row.escudo = override; return; }
+          if (row.escudo) return;
+          var found = findEscudoElsewhere(row.name);
+          if (found) row.escudo = found;
+        });
+      }
+      watch(scorers, function () { backfillMissingEscudos(); });
+      watch(teamDirectory, function () { backfillMissingEscudos(); });
+      /** Iniciales del jugador a partir de "APELLIDOS, Nombre" (formato de la
+       *  API), para el avatar cuando no hay foto (la API no da fotos de
+       *  jugador, solo escudo del equipo). */
+      function scorerInitials(name) {
+        var parts = (name || "").split(",");
+        var surname = (parts[0] || "").trim();
+        var given = (parts[1] || "").trim();
+        var a = surname.charAt(0), b = given.charAt(0);
+        return ((a + b) || surname.slice(0, 2) || "?").toUpperCase();
+      }
+      function selectLeague(idx) {
+        activeLeagueIdx.value = Number(idx);
+        leagueMenuOpen.value = false;
+        activeTab.value = "standings";
+        loadLeagueData();
+      }
+      function formatDate(str) {
+        if (!str) return "—";
+        var d = new Date(String(str).replace(" ", "T"));
+        if (isNaN(d.getTime())) return str;
+        try {
+          return d.toLocaleString(lang.value === "cat" ? "ca-ES" : "es-ES", {
+            day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"
+          });
+        } catch (e) { return str; }
+      }
+      function formatTime(str) {
+        if (!str) return "—";
+        var d = new Date(String(str).replace(" ", "T"));
+        if (isNaN(d.getTime())) return "—";
+        try {
+          return d.toLocaleTimeString(lang.value === "cat" ? "ca-ES" : "es-ES", { hour: "2-digit", minute: "2-digit" });
+        } catch (e) { return "—"; }
+      }
+      function isPlayed(m) {
+        return m.CERRADA === "1" || m.ESTADO === "1" || m.ESTADO === "2" ||
+          (parseInt(m.GOLES_CASA, 10) || 0) + (parseInt(m.GOLES_FUERA, 10) || 0) > 0;
+      }
+      /** Las franjas de Champions/Europa/Descens solo deben pintarse cuando
+       *  reflejan información real que venga de la FCF (ascens, descens, fase
+       *  d'ascens/promoció...). Los partidos/jornadas que consultamos hoy no
+       *  traen ese dato — la tabla se calcula aquí a partir de resultados, sin
+       *  ninguna franja de posición asignada por la FCF — así que, mientras no
+       *  tengamos ese campo real, no inventamos zonas por posición en la
+       *  tabla. En cuanto identifiquemos el campo correcto en la respuesta de
+       *  la FCF, esta función es el único sitio que hay que tocar. */
+      function zoneClass(row) {
+        if (!row || !row.zona) return "";
+        if (row.zona === "ascens" || row.zona === "champions") return "zone-champions";
+        if (row.zona === "promocio" || row.zona === "europa") return "zone-europa";
+        if (row.zona === "descens") return "zone-relegation";
+        return "";
+      }
+      function teamFormFull(teamId) { return formLast5(partidos.value, teamId); }
+      function leagueLabel(f) {
+        return f.alias || (f.competicioLabel + " · " + f.grupLabel);
+      }
+      /** Paleta fija de colores de identidad por liga: cada liga seguida recibe
+       *  siempre el mismo color (calculado a partir de su "key", estable),
+       *  independiente del tema activo — así se distinguen de un vistazo sin
+       *  tener que leer un acrónimo. */
+      var LEAGUE_COLORS = ["#E2564C", "#5B6EF5", "#D9A441", "#5DBE8A", "#C566E0", "#4FB8C9", "#E08A3C", "#8C9EFF"];
+      /** El color de cada liga se asigna por su POSICIÓN en favoritas (igual
+       *  que leagueTagLabel), no por un hash de su "key": un hash de solo 8
+       *  colores posibles podía hacer coincidir el mismo color en dos ligas
+       *  distintas por pura casualidad. Por posición, con el máximo de 5
+       *  ligas permitidas, siempre salen 5 colores distintos de la paleta. */
+      function leagueColor(f) {
+        if (!f) return LEAGUE_COLORS[0];
+        var idx = favoritas.value.indexOf(f);
+        if (idx < 0) idx = 0;
+        return LEAGUE_COLORS[idx % LEAGUE_COLORS.length];
+      }
+      /** Identificador de liga: en vez de un acrónimo (poco intuitivo), el
+       *  usuario elige entre letras (A, B, C…), números (1, 2, 3…) o símbolos
+       *  al estilo mando de PlayStation — según el orden en que sigue cada liga. */
+      function leagueTagLabel(i) {
+        if (tagStyle.value === "numbers") return String(i + 1);
+        return String.fromCharCode(65 + (i % 26));
+      }
+      function closeModal() { modalType.value = null; modalData.value = null; modalLoading.value = false; }
+      /** El JSON de /api/acta no trae el nombre del jugador dentro de cada
+       *  tarjeta (solo id_jugador) — hay que buscarlo en la lista de
+       *  jugadores_equipo_local/visitante de esa misma acta, por id. */
+      function cardPlayerName(list, idJugador) {
+        var arr = list || [];
+        for (var i = 0; i < arr.length; i++) {
+          if (String(arr[i].id) === String(idJugador)) return arr[i].nombre;
+        }
+        return null;
+      }
+      /** Alineación titular/suplente de un equipo (jugadores_equipo_local o
+       *  _visitante del acta): la propia FCF marca quién jugó de inicio con
+       *  "titular":"1"/"0" en cada jugador, en vez de separarlos ya en dos
+       *  listas distintas. */
+      function startersOf(list) { return (list || []).filter(function (p) { return p.titular === "1"; }); }
+      function substitutesOf(list) { return (list || []).filter(function (p) { return p.titular !== "1"; }); }
+      function toggleActaLineup(side) { actaLineupOpen[side] = !actaLineupOpen[side]; }
+      /** Goles y tarjetas del acta mezclados en una sola línea de tiempo,
+       *  ordenada por minuto (la FCF los manda en dos listas por equipo y
+       *  sin orden temporal entre sí). */
+      function actaTimeline(acta) {
+        if (!acta) return [];
+        var out = [];
+        function minuteOf(ev) { return parseInt(ev.minuto || ev.MINUTO, 10) || 0; }
+        (acta.goles_equipo_local || []).forEach(function (g) {
+          out.push({ type: "goal", team: "home", minuto: minuteOf(g), player: g.nombre_jugador || g.NOMBRE || g.nombre || g.JUGADOR || "—" });
+        });
+        (acta.goles_equipo_visitante || []).forEach(function (g) {
+          out.push({ type: "goal", team: "away", minuto: minuteOf(g), player: g.nombre_jugador || g.NOMBRE || g.nombre || g.JUGADOR || "—" });
+        });
+        /** No tenemos confirmado (por evidencia real) qué valor de
+         *  tipo_tarjeta/segunda_amarilla identifica una tarjeta roja directa
+         *  en el JSON de la FCF, así que no lo adivinamos. Lo único que SÍ
+         *  podemos inferir con seguridad, por pura lógica futbolística y sin
+         *  depender de ningún código propio de la FCF, es la segunda
+         *  amarilla del mismo jugador en el mismo partido → roja. */
+        function pushCards(list, team, roster) {
+          var seenCount = {};
+          (list || []).forEach(function (c) {
+            var id = c.id_jugador;
+            seenCount[id] = (seenCount[id] || 0) + 1;
+            out.push({
+              type: "card", team: team, minuto: minuteOf(c),
+              player: cardPlayerName(roster, id) || c.NOMBRE || c.JUGADOR || "—",
+              isRed: seenCount[id] > 1
+            });
+          });
+        }
+        pushCards(acta.tarjetas_equipo_local, "home", acta.jugadores_equipo_local);
+        pushCards(acta.tarjetas_equipo_visitante, "away", acta.jugadores_equipo_visitante);
+        out.sort(function (a, b) { return a.minuto - b.minuto; });
+        return out;
+      }
+      function eventIcon(ev) {
+        if (ev.type === "goal") return "⚽";
+        return ev.isRed ? "🟥" : "🟨";
+      }
+      function wdlLetter(item) {
+        if (!item || item.r === "-") return "·";
+        if (item.r === "W") return "G";
+        if (item.r === "D") return "E";
+        if (item.r === "L") return "P";
+        return "·";
+      }
+      function openActa(m) {
+        modalType.value = "acta";
+        modalLoading.value = true;
+        modalData.value = { match: m, acta: null };
+        actaLineupOpen.home = false;
+        actaLineupOpen.away = false;
+        fcfFetch(FCF_ACTA + m.CODACTA)
+          .then(function (acta) { modalData.value = { match: m, acta: acta }; })
+          .catch(function () { modalData.value = { match: m, acta: null, error: true }; })
+          .then(function () { modalLoading.value = false; });
+      }
+      function openTeam(teamId, teamName, escudo) {
+        modalType.value = "team";
+        modalLoading.value = false;
+        var row = null;
+        for (var i = 0; i < standings.value.length; i++) {
+          if (String(standings.value[i].id) === String(teamId)) { row = standings.value[i]; break; }
+        }
+        var formFull = formLast5(partidos.value, teamId);
+        var history = [];
+        var keys = Object.keys(partidos.value).map(Number).sort(function (a, b) { return b - a; });
+        for (var k = 0; k < keys.length && history.length < 10; k++) {
+          var ms = partidos.value[String(keys[k])] || [];
+          for (var j = 0; j < ms.length && history.length < 10; j++) {
+            var m = ms[j];
+            var isH = String(m.CODEQUIPO_CASA) === String(teamId);
+            var isA = String(m.CODEQUIPO_FUERA) === String(teamId);
+            if (!isH && !isA) continue;
+            var gc = parseInt(m.GOLES_CASA, 10) || 0;
+            var gf = parseInt(m.GOLES_FUERA, 10) || 0;
+            var played = m.CERRADA === "1" || m.ESTADO === "1" || m.ESTADO === "2" || gc + gf > 0;
+            // "Últims partits" es la trayectoria reciente de resultados YA
+            // jugados: partidos.value trae también las jornadas futuras
+            // (con marcador 0-0 todavía), y al ordenar por jornada
+            // descendente esas salían primero, tapando los resultados
+            // reales — se saltan aquí para que la lista empiece de verdad en
+            // la última jornada JUGADA (p.ej. en la jornada 4, empieza en la 3).
+            if (!played) continue;
+            var r = gc === gf ? "D" : (isH ? (gc > gf ? "W" : "L") : (gf > gc ? "W" : "L"));
+            history.push({ match: m, isHome: isH, jornada: keys[k], r: r });
+          }
+        }
+        modalData.value = {
+          teamId: teamId, name: teamName, escudo: escudo,
+          standing: row, form: formFull.map(function (x) { return x.r; }), history: history
+        };
+      }
+      function openField(m) {
+        modalType.value = "field";
+        modalLoading.value = false;
+        var lat = parseFloat(m.LATITUD);
+        var lng = parseFloat(m.LONGITUD);
+        modalData.value = {
+          name: (m.CAMPO || "").trim(),
+          code: m.CODIGO_CAMPO,
+          lat: isNaN(lat) ? null : lat,
+          lng: isNaN(lng) ? null : lng,
+          mapsUrl: (!isNaN(lat) && !isNaN(lng))
+            ? "https://www.google.com/maps?q=" + lat + "," + lng
+            : "https://www.google.com/maps/search/" + encodeURIComponent((m.CAMPO || "").trim())
+        };
+      }
+      /** Mapa real (OpenStreetMap, sin API key) incrustado en el modal del
+       *  campo de juego, cuando la FCF nos da coordenadas del partido. */
+      var fieldMapEmbedUrl = computed(function () {
+        if (!modalData.value || modalData.value.lat == null || modalData.value.lng == null) return null;
+        var lat = modalData.value.lat, lng = modalData.value.lng;
+        var dLng = 0.006, dLat = 0.0045; // ~600m de margen: buen nivel de detalle para un campo de fútbol
+        var bbox = (lng - dLng) + "," + (lat - dLat) + "," + (lng + dLng) + "," + (lat + dLat);
+        return "https://www.openstreetmap.org/export/embed.html?bbox=" + encodeURIComponent(bbox) + "&layer=mapnik&marker=" + lat + "%2C" + lng;
+      });
+
+      onMounted(function () {
+        loadPrefs();
+        applyRemoteDefaultsIfNew();
+        loadMilestonesEnabledConfig();
+        loadThemeOverrides();
+        loadStandingsLayoutConfig();
+        loadEscudoOverrides();
+        setTimeout(function () { splash.value = false; }, 2000);
+        // loadUser() (rellena email/favoritas desde local) tiene que ir
+        // ANTES de trackVisit()/pullLatestFromCloudOnLoad(): la primera
+        // necesita saber si ya hay un email guardado, y la segunda depende
+        // de ese email para saber si merece la pena comprobar la nube. El
+        // push a Firestore (antes al final de trackVisit()) se dispara
+        // aquí, DESPUÉS de que pullLatestFromCloudOnLoad() haya terminado
+        // — así nunca sube el estado local (potencialmente desactualizado)
+        // por delante de la lectura, pisando cambios más recientes hechos
+        // desde otro dispositivo.
+        loadUser();
+        trackVisit();
+        trackTabView(activeTab.value);
+        pullLatestFromCloudOnLoad().then(function () { syncToFirestore(); });
+        // antes de tocar ONBOARDED_KEY: necesita saber si ya era un usuario
+        // conocido. Ahora resolver el "?j=código" pasa por Firestore, así
+        // que es async — el resto de la secuencia de arranque espera a que
+        // termine (se resuelve al instante si no hay "?j=" en la URL, que
+        // es el caso normal para la inmensa mayoría de visitas).
+        handleJoinFromLink().then(function () {
+          if (!localStorage.getItem(ONBOARDED_KEY)) {
+            localStorage.setItem(ONBOARDED_KEY, "1");
+            welcomeModalOpen.value = true;
+          }
+          return Promise.all([loadTemporadas(), loadDisciplinas()])
+            .catch(function (e) { console.warn(e); })
+            .then(function () {
+              if (favoritas.value.length) loadLeagueData();
+              else activeTab.value = "settings";
+            });
+        });
+      });
+
+      return {
+        t: t, lang: lang, setLang: setLang, splash: splash, loading: loading, error: error,
+        email: email, userName: userName, userInitials: userInitials, favoritas: favoritas, activeLeagueIdx: activeLeagueIdx, activeLeague: activeLeague,
+        syncStatus: syncStatus,
+        avatarUrl: avatarUrl, triggerAvatarPicker: triggerAvatarPicker, onAvatarFileChange: onAvatarFileChange,
+        leagueMenuOpen: leagueMenuOpen, toggleLeagueMenu: toggleLeagueMenu,
+        leaguesAccordionOpen: leaguesAccordionOpen, toggleLeaguesAccordion: toggleLeaguesAccordion,
+        addLeagueOpen: addLeagueOpen, addLeagueFieldOpen: addLeagueFieldOpen,
+        openAddLeagueModal: openAddLeagueModal, closeAddLeagueModal: closeAddLeagueModal, toggleAddLeagueField: toggleAddLeagueField,
+        labelOf: labelOf,
+        useFavoriteWallpaper: useFavoriteWallpaper, hasAnyFavoriteTeam: hasAnyFavoriteTeam,
+        favTeamEditIdx: favTeamEditIdx, favTeamDraft: favTeamDraft, favTeamSuggestOpen: favTeamSuggestOpen,
+        favTeamSuggestions: favTeamSuggestions, loadTeamDirectory: loadTeamDirectory,
+        startFavTeamEdit: startFavTeamEdit, cancelFavTeamEdit: cancelFavTeamEdit, saveFavTeamEdit: saveFavTeamEdit,
+        selectFavTeamSuggestion: selectFavTeamSuggestion, clearFavTeamEdit: clearFavTeamEdit,
+        escudoBadgeUnseen: escudoBadgeUnseen,
+        escudoSearchModalOpen: escudoSearchModalOpen, escudoSearchStep: escudoSearchStep,
+        escudoSearchResults: escudoSearchResults, escudoSearchLoading: escudoSearchLoading, escudoSearchError: escudoSearchError,
+        confirmSearchEscudo: confirmSearchEscudo, dismissEscudoSearch: dismissEscudoSearch, selectEscudoCandidate: selectEscudoCandidate,
+        favoriteWallpaperUrl: favoriteWallpaperUrl, wallpaperBlurPx: wallpaperBlurPx,
+        wallpaperOpacity: wallpaperOpacity, setWallpaperOpacity: setWallpaperOpacity, commitWallpaperOpacity: commitWallpaperOpacity,
+        toggleFavoriteWallpaper: toggleFavoriteWallpaper, isFavoriteTeam: isFavoriteTeam,
+        temporadas: temporadas, disciplinas: disciplinas, competicions: competicions,
+        grupos: grupos, selTemporada: selTemporada, selDisciplina: selDisciplina, selCompeticio: selCompeticio,
+        selGrupo: selGrupo, addFavorite: addFavorite,
+        competicionsLoading: competicionsLoading, gruposLoading: gruposLoading,
+        competicionsLoadError: competicionsLoadError, gruposLoadError: gruposLoadError,
+        loadCompeticions: loadCompeticions, loadGrupos: loadGrupos,
+        shareLeague: shareLeague,
+        requestRemove: requestRemove, cancelRemove: cancelRemove, confirmRemove: confirmRemove,
+        confirmDeleteIdx: confirmDeleteIdx,
+        startEditAlias: startEditAlias, saveAlias: saveAlias, cancelAlias: cancelAlias,
+        aliasEditIdx: aliasEditIdx, aliasDraft: aliasDraft, leagueLabel: leagueLabel, zoneClass: zoneClass,
+        leagueColor: leagueColor,
+        nameModalOpen: nameModalOpen, nameDraft: nameDraft, emailDraft: emailDraft, openNameModal: openNameModal, closeNameModal: closeNameModal, saveName: saveName,
+        contactModalOpen: contactModalOpen, contactDraft: contactDraft, contactSending: contactSending,
+        openContactModal: openContactModal, closeContactModal: closeContactModal, sendContactMessage: sendContactMessage,
+        aliasModalOpen: aliasModalOpen, aliasModalDraft: aliasModalDraft, closeAliasModal: closeAliasModal,
+        welcomeModalOpen: welcomeModalOpen, closeWelcomeModal: closeWelcomeModal,
+        mode: mode, setMode: setMode, toggleDayNight: toggleDayNight, themeId: themeId, setTheme: setTheme,
+        navStyle: navStyle,
+        standingsStyle: standingsStyle, standingsGap: standingsGap,
+        fabStyle: fabStyle, setFabStyle: setFabStyle,
+        tagStyle: tagStyle, setTagStyle: setTagStyle,
+        leagueTagLabel: leagueTagLabel,
+        visitCount: visitCount, todayVisitCount: todayVisitCount, weekVisitCount: weekVisitCount,
+        streakCount: streakCount, unlockedMilestones: unlockedMilestones, milestones: milestones, recentWeeks: recentWeeks,
+        loyaltyUnlocked: loyaltyUnlocked, visibleMilestones: visibleMilestones,
+        isMilestoneUnlocked: isMilestoneUnlocked, isMilestoneActive: isMilestoneActive, applyMilestoneReward: applyMilestoneReward,
+        milestoneRewardLabel: milestoneRewardLabel, milestoneProgressLabel: milestoneProgressLabel,
+        milestoneCurrentProgress: milestoneCurrentProgress, milestoneProgressFraction: milestoneProgressFraction,
+        forceReloadLeague: forceReloadLeague,
+        isIOS: isIOS, canShowInstallBanner: canShowInstallBanner, showInstallSettingsRow: showInstallSettingsRow,
+        iosInstallModalOpen: iosInstallModalOpen, installApp: installApp,
+        dismissInstallBanner: dismissInstallBanner, closeIosInstallModal: closeIosInstallModal,
+        activeTab: activeTab, standings: standings, hasZoneData: hasZoneData, jornadas: jornadas, selectedJornada: selectedJornada,
+        scorers: scorers, scorersLoading: scorersLoading, scorerInitials: scorerInitials,
+        selectedCalJornada: selectedCalJornada,
+        currentMatches: currentMatches, resultsGroups: resultsGroups, calendarGroups: calendarGroups, formatDayHeader: formatDayHeader, selectLeague: selectLeague,
+        formatDate: formatDate, formatTime: formatTime, isPlayed: isPlayed,
+        escudoUrl: escudoUrl, badgeUrl: badgeUrl, initialsDataUri: initialsDataUri, teamFormFull: teamFormFull,
+        modalType: modalType, modalLoading: modalLoading, modalData: modalData,
+        closeModal: closeModal, openActa: openActa, openTeam: openTeam, openField: openField, fieldMapEmbedUrl: fieldMapEmbedUrl,
+        startersOf: startersOf, substitutesOf: substitutesOf, actaTimeline: actaTimeline, eventIcon: eventIcon,
+        actaLineupOpen: actaLineupOpen, toggleActaLineup: toggleActaLineup,
+        wdlLetter: wdlLetter
+      };
+    }
+  }).mount("#app");
+})();

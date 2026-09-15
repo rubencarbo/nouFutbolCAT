@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ca" data-theme="esmeralda" data-mode="night">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#0e1110" />
+<title>NouFutbolCAT — Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="./estilos.css" />
+<style>
+  /*
+    Pantalla de acceso a la zona de administración de nouFutbolCAT.
+    Autenticación real con Firebase Auth (proveedor Email/contraseña):
+    email y contraseña de verdad, sin trucos por debajo.
+  */
+  .login-error {
+    background: color-mix(in srgb, #E5484D 14%, transparent); border: 1px solid color-mix(in srgb, #E5484D 40%, transparent);
+    color: #FF9B9E; font: 600 12.5px Inter, sans-serif; padding: 10px 14px; border-radius: 10px; margin-bottom: 4px;
+  }
+  body { min-height: 100%; display: flex; align-items: center; justify-content: center; }
+  .login-frame { width: 100%; max-width: 390px; min-height: 100vh; display: flex; flex-direction: column; padding: 0 26px 30px; }
+  .login-logo { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 64px 0 44px; }
+  .login-form { display: flex; flex-direction: column; gap: 16px; }
+  .login-field { display: flex; flex-direction: column; gap: 8px; }
+  .login-field > span { font: 600 10.5px Inter, sans-serif; color: var(--muted2); letter-spacing: 1.1px; text-transform: uppercase; }
+  .login-input {
+    height: 54px; border-radius: var(--r-input); background: var(--bg-input); border: 1px solid var(--border);
+    display: flex; align-items: center; padding: 0 16px; gap: 12px;
+  }
+  .login-input.focus-ring { border-color: rgba(0,200,83,.35); box-shadow: 0 0 0 3px rgba(0,200,83,.07); }
+  .login-input input { flex: 1; font: 400 16px Inter, sans-serif; color: var(--text); background: none; border: none; outline: none; }
+  .login-input .toggle-pass { font: 600 11.5px Inter, sans-serif; color: var(--accent); cursor: pointer; flex-shrink: 0; }
+  .login-forgot { display: flex; justify-content: flex-end; }
+  .login-forgot span { font: 500 12.5px Inter, sans-serif; color: var(--muted); cursor: pointer; }
+  .login-divider { display: flex; align-items: center; gap: 14px; padding: 30px 0 22px; }
+  .login-divider .line { flex: 1; height: 1px; background: var(--border); }
+  .login-divider span { font: 400 11px Inter, sans-serif; color: var(--muted3); }
+  .login-social { display: flex; gap: 12px; }
+  .login-social-btn {
+    flex: 1; height: 52px; border-radius: var(--r-input); border: 1px solid var(--border-strong);
+    display: flex; align-items: center; justify-content: center; gap: 9px; cursor: pointer;
+  }
+  .login-social-btn .ico {
+    width: 19px; height: 19px; border-radius: 5px; background: rgba(255,255,255,.09);
+    display: flex; align-items: center; justify-content: center; font: 700 10px Inter, sans-serif; color: var(--text3);
+  }
+  .login-social-btn span.label { font: 600 13.5px Inter, sans-serif; color: var(--text2); }
+  .login-bottom { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 6px; padding-top: 30px; }
+  .login-bottom span:first-child { font: 400 13px Inter, sans-serif; color: var(--muted3); }
+  .login-bottom span:last-child { font: 600 13px Inter, sans-serif; color: var(--accent); cursor: pointer; }
+  .login-note {
+    margin: 0 auto 18px; max-width: 340px; text-align: center; font: 400 11px Inter, sans-serif;
+    color: var(--muted4); line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+  <div id="admin-login">
+    <div class="login-frame">
+      <div class="login-logo">
+        <img src="./logo.png" alt="Logo" class="splash-logo" onerror="this.style.display='none'" />
+        <div style="display:flex;flex-direction:column;align-items:center;gap:8px">
+          <div class="splash-word"><span class="w1">nou</span><span class="w2">Futbol</span><span class="w3">CAT</span></div>
+          <span style="font:400 11px Inter,sans-serif;color:var(--muted3);letter-spacing:.5px">ADMINISTRACIÓ</span>
+        </div>
+      </div>
+
+      <form class="login-form" @submit.prevent="onSubmit">
+        <div class="login-error" v-if="error">{{ error }}</div>
+        <div class="login-field">
+          <span>Email</span>
+          <div class="login-input">
+            <input type="email" v-model="email" placeholder="admin@noufutbolcat.cat" autocomplete="username" autocapitalize="off" />
+          </div>
+        </div>
+        <div class="login-field">
+          <span>Contrasenya</span>
+          <div class="login-input focus-ring">
+            <input :type="showPass ? 'text' : 'password'" v-model="password" placeholder="••••••••" autocomplete="current-password" />
+            <span class="toggle-pass" @click="showPass = !showPass">{{ showPass ? 'Amagar' : 'Mostrar' }}</span>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary" style="height:55px;margin-top:6px" :disabled="loading">{{ loading ? 'Iniciant sessió…' : 'Iniciar sessió' }}</button>
+      </form>
+
+      <p class="login-note" style="margin-top:30px">Accés reservat a l'equip d'administració de nouFutbolCAT.</p>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      // Mateix projecte de Firebase que ja usa firestore-sync.js per a les
+      // dades de l'app. La zona admin usa el proveïdor Email/contrasenya de
+      // Firebase Auth amb un email real, tal qual (sense cap conversió).
+      // El SDK es carrega amb import() dinàmic (no type="module") a propòsit:
+      // si la CDN de Firebase falla, l'app de Vue es munta igualment i pot
+      // mostrar un error, en comptes de deixar tota la pàgina en blanc.
+      // authDomain apunta al dominio real de Hosting, no al .firebaseapp.com
+      // por defecto — ver el comentario largo en firestore-sync.js: si no
+      // coincide, el iframe interno de Firebase Auth queda como
+      // almacenamiento de tercero y el navegador se lo bloquea.
+      var FIREBASE_CONFIG = {
+        apiKey: "AIzaSyAXAYvCQ-XS0x5JmJwzXFcIAV8kKGcCm-Q",
+        authDomain: "noufutbolcat.web.app",
+        projectId: "noufutbolcat",
+        storageBucket: "noufutbolcat.firebasestorage.app",
+        messagingSenderId: "1058399120596",
+        appId: "1:1058399120596:web:b8edb292f2c7cabc6a9f41"
+      };
+      var FIREBASE_SDK_VERSION = "10.14.1";
+
+      var _authPromise = null;
+      function loadAuth() {
+        if (_authPromise) return _authPromise;
+        var base = "https://www.gstatic.com/firebasejs/" + FIREBASE_SDK_VERSION + "/";
+        _authPromise = Promise.all([import(base + "firebase-app.js"), import(base + "firebase-auth.js")])
+          .then(function (mods) {
+            var appMod = mods[0], authMod = mods[1];
+            var app = appMod.initializeApp(FIREBASE_CONFIG);
+            return { auth: authMod.getAuth(app), signInWithEmailAndPassword: authMod.signInWithEmailAndPassword };
+          });
+        return _authPromise;
+      }
+
+      function errorMessage(err) {
+        var code = err && err.code;
+        if (code === "auth/invalid-email" || code === "auth/missing-password") return "Escriu l'email i la contrasenya.";
+        if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") return "Email o contrasenya incorrectes.";
+        if (code === "auth/too-many-requests") return "Massa intents. Torna-ho a provar d'aquí una estona.";
+        if (code === "auth/network-request-failed") return "No s'ha pogut connectar. Comprova la connexió.";
+        return "No s'ha pogut connectar amb el servei d'accés. Torna-ho a provar.";
+      }
+
+      Vue.createApp({
+        setup: function () {
+          var email = Vue.ref("");
+          var password = Vue.ref("");
+          var showPass = Vue.ref(false);
+          var loading = Vue.ref(false);
+          var error = Vue.ref("");
+          function onSubmit() {
+            error.value = "";
+            if (!email.value.trim() || !password.value) {
+              error.value = "Escriu l'email i la contrasenya.";
+              return;
+            }
+            loading.value = true;
+            loadAuth()
+              .then(function (ctx) {
+                return ctx.signInWithEmailAndPassword(ctx.auth, email.value.trim(), password.value);
+              })
+              .then(function () { window.location.href = "./admin.html"; })
+              .catch(function (err) {
+                error.value = errorMessage(err);
+                loading.value = false;
+              });
+          }
+          return { email: email, password: password, showPass: showPass, loading: loading, error: error, onSubmit: onSubmit };
+        }
+      }).mount('#admin-login');
+    })();
+  </script>
+</body>
+</html>
