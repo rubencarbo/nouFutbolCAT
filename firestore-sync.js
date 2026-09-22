@@ -31,6 +31,10 @@
  *            match /leagues/{leagueKey} {
  *              allow read: if true;
  *              allow write: if request.auth != null;
+ *              match /followers/{userId} {
+ *                allow read: if true;
+ *                allow write: if request.auth != null;
+ *              }
  *            }
  *            match /messages/{messageId} {
  *              allow create: if request.auth != null;
@@ -41,8 +45,29 @@
  *              allow read: if true;
  *              allow create: if request.auth != null;
  *            }
+ *            match /clubTeamsCache/{clubId} {
+ *              allow read: if true;
+ *              allow write: if request.auth != null;
+ *            }
  *          }
  *        }
+ *      (leagues/{key}/followers/{userId} — un doc por usuario que sigue esa
+ *      liga, id = su mismo userId de users/ — es lo que permite saber si
+ *      una liga se queda sin nadie siguiéndola al borrarla de favoritas
+ *      (unregisterFollowedLeague más abajo): en vez de un contador que se
+ *      pueda desincronizar, se borra el doc de este usuario y se cuenta de
+ *      verdad cuántos quedan con getCountFromServer(); si son 0, se borra
+ *      también leagues/{key}. Escribir aquí es idempotente —da igual
+ *      cuántas veces se repita para el mismo usuario/liga, nunca duplica—
+ *      así que registerFollowedLeague() puede llamarse tantas veces como
+ *      haga falta sin miedo a "contar de más".)
+ *      (clubTeamsCache/ es la caché compartida del modal "Equips del club",
+ *      ver fetchClubTeamsCache/saveClubTeamsCache más abajo: resolver a qué
+ *      liga real pertenece cada equipo de un club es caro — decenas de
+ *      peticiones a fcf.cat — así que solo lo hace de verdad quien abre el
+ *      enlace de ese club por primera vez (o cuando la caché ya es vieja);
+ *      esa persona escribe el resultado aquí y todo el que abra el mismo
+ *      enlace después lo recibe al instante con una sola lectura pública.)
  *      (messages/ es la única colección con reglas distintas: cualquier
  *      sesión puede escribir un mensaje —incluida una anónima, la de un
  *      usuario normal de la app—, pero solo puede leerlos quien haya entrado
@@ -375,18 +400,34 @@
     });
   }
 
+  /** Reintenta UNA vez cualquier escritura protegida (auth != null) de
+   *  Firestore si el primer intento falla por "permission-denied": puede
+   *  pasar en un arranque en frío si, pese a esperar a onAuthStateChanged,
+   *  el token todavía no ha terminado de propagarse del todo a las
+   *  peticiones SALIENTES del SDK de Firestore (una cosa es que la sesión
+   *  ya esté confirmada, otra que el cliente de Firestore ya la esté usando
+   *  en sus propias peticiones) — un solo reintento con un respiro corto es
+   *  red de seguridad de sobra para ese caso raro, sin reintentar
+   *  infinitamente ante un fallo real (reglas de seguridad desactualizadas
+   *  en la consola, feature nueva cuya regla aún no se ha pegado, etc. — en
+   *  esos casos el reintento fallará igual, y el error sigue subiendo tal
+   *  cual para que quien llame lo pueda loguear). Usada por toda escritura
+   *  que pase por initFirestoreSync() (pushUserData, registerFollowedLeague,
+   *  unregisterFollowedLeague, saveEscudoOverride, saveClubTeamsCache,
+   *  createShareLink, sendMessageToAdmin). */
+  function withPermissionRetry(attempt) {
+    return attempt().catch(function (e) {
+      if (e && e.code === "permission-denied") {
+        return new Promise(function (resolve) { setTimeout(resolve, 700); }).then(attempt);
+      }
+      throw e;
+    });
+  }
+
   /** Sube (merge, no sobrescribe) los datos actuales de localStorage al
    *  documento users/{uid}. Pensada para llamarse tras cada savePrefs()/
-   *  saveUser() reales de app.js el día que se active esto.
-   *
-   *  Reintenta UNA vez si el primer intento falla por "permission-denied":
-   *  puede pasar en un arranque en frío si, pese a esperar a
-   *  onAuthStateChanged, el token todavía no ha terminado de propagarse
-   *  del todo a las peticiones salientes de Firestore — un solo reintento
-   *  con un pequeño respiro es la red de seguridad estándar para ese caso
-   *  raro, sin reintentar infinitamente ante un fallo real (reglas mal
-   *  puestas, etc.). */
-  function pushUserData(isRetry) {
+   *  saveUser() reales de app.js el día que se active esto. */
+  function pushUserData() {
     if (!FIRESTORE_ENABLED) return Promise.resolve();
     return initFirestoreSync().then(function () {
       return import("https://www.gstatic.com/firebasejs/" + FIREBASE_SDK_VERSION + "/firebase-firestore.js");
@@ -394,12 +435,7 @@
       var ref = dbMod.doc(_db, "users", _uid);
       var data = collectLocalData();
       data.updatedAt = dbMod.serverTimestamp();
-      return dbMod.setDoc(ref, data, { merge: true });
-    }).catch(function (e) {
-      if (!isRetry && e && e.code === "permission-denied") {
-        return new Promise(function (resolve) { setTimeout(resolve, 700); }).then(function () { return pushUserData(true); });
-      }
-      throw e;
+      return withPermissionRetry(function () { return dbMod.setDoc(ref, data, { merge: true }); });
     });
   }
 
@@ -498,7 +534,7 @@
       var ref = dbMod.doc(_db, "config", "escudoOverrides");
       var data = {};
       data[teamKey] = escudoUrl;
-      return dbMod.setDoc(ref, data, { merge: true });
+      return withPermissionRetry(function () { return dbMod.setDoc(ref, data, { merge: true }); });
     });
   }
 
@@ -510,9 +546,14 @@
    *  de equipos sin escudo (ver "Escuts pendents"), en vez de tener que
    *  adivinar o pedirle a cada usuario sus datos. Requiere sesión, igual
    *  que saveEscudoOverride; es un merge así que dos usuarios añadiendo la
-   *  misma liga no chocan entre sí. No se borra nunca aunque todos dejen de
-   *  seguirla — escanear una liga de más no hace daño, y así nos ahorramos
-   *  la complejidad de sincronizar bajas. */
+   *  misma liga no chocan entre sí.
+   *
+   *  Además de los metadatos de la liga, deja constancia de que ESTE
+   *  usuario (_uid) la sigue en leagues/{key}/followers/{uid} — un doc por
+   *  usuario, escritura idempotente (repetirla no duplica nada). Es lo que
+   *  usa unregisterFollowedLeague() para saber si, al quitarla alguien de
+   *  favoritas, queda alguien más siguiéndola antes de dar de baja la liga
+   *  entera. */
   function registerFollowedLeague(league) {
     if (!FIRESTORE_ENABLED || !league || !league.key) return Promise.resolve();
     return initFirestoreSync().then(function () {
@@ -526,8 +567,69 @@
         grupLabel: league.grupLabel || "", disciplinaLabel: league.disciplinaLabel || "",
         updatedAt: dbMod.serverTimestamp()
       };
-      return dbMod.setDoc(ref, data, { merge: true });
+      var followerRef = dbMod.doc(_db, "leagues", league.key, "followers", _uid);
+      return withPermissionRetry(function () {
+        return Promise.all([
+          dbMod.setDoc(ref, data, { merge: true }),
+          dbMod.setDoc(followerRef, { at: dbMod.serverTimestamp() })
+        ]);
+      });
     });
+  }
+  /** Contraparte de registerFollowedLeague(): se llama al borrar una liga de
+   *  favoritas. Borra la marca de "este usuario la sigue" y cuenta de
+   *  verdad (getCountFromServer, sin necesidad de leer todos los docs) a
+   *  cuántos usuarios le queda esa liga en followers/ — si a nadie, borra
+   *  también leagues/{key}. Al depender de un conteo real en vez de un
+   *  contador de más/menos, no hay forma de que se desincronice aunque dos
+   *  personas la quiten a la vez, ni falta ninguna transacción. */
+  function unregisterFollowedLeague(leagueKey) {
+    if (!FIRESTORE_ENABLED || !leagueKey) return Promise.resolve();
+    return initFirestoreSync().then(function () {
+      return import("https://www.gstatic.com/firebasejs/" + FIREBASE_SDK_VERSION + "/firebase-firestore.js");
+    }).then(function (dbMod) {
+      var followerRef = dbMod.doc(_db, "leagues", leagueKey, "followers", _uid);
+      var followersCol = dbMod.collection(_db, "leagues", leagueKey, "followers");
+      return withPermissionRetry(function () {
+        return dbMod.deleteDoc(followerRef).then(function () {
+          return dbMod.getCountFromServer(followersCol);
+        }).then(function (countSnap) {
+          if (countSnap.data().count > 0) return;
+          return dbMod.deleteDoc(dbMod.doc(_db, "leagues", leagueKey));
+        });
+      });
+    });
+  }
+
+  /** Caché compartida de "a qué liga real pertenece cada equipo de un club"
+   *  (modal "Equips del club", ver resolveAllClubTeams en app.js) —
+   *  lectura pública sin sesión, igual que fetchAppDefaults/
+   *  fetchEscudoOverrides: el modal la consulta nada más abrirse, antes de
+   *  intentar nada por su cuenta. */
+  function fetchClubTeamsCache(clubId) {
+    if (!FIRESTORE_ENABLED || !clubId) return Promise.resolve(null);
+    return initDbOnly().then(function (db) {
+      return import("https://www.gstatic.com/firebasejs/" + FIREBASE_SDK_VERSION + "/firebase-firestore.js")
+        .then(function (dbMod) { return dbMod.getDoc(dbMod.doc(db, "clubTeamsCache", String(clubId))); });
+    }).then(function (snap) {
+      return snap && snap.exists() ? snap.data() : null;
+    }).catch(function () { return null; });
+  }
+  /** Guarda (sustituye entero, no merge: es un resultado calculado de cero
+   *  cada vez, no un conjunto de claves independientes) el resultado de
+   *  resolveAllClubTeams() para que el siguiente que abra el mismo enlace
+   *  no tenga que repetir las decenas de peticiones a fcf.cat — requiere
+   *  sesión (igual que saveEscudoOverride), pero cualquier usuario normal
+   *  puede escribir aquí, no solo el admin: quien primero abre un enlace de
+   *  club "calienta" la caché para todos los que lo abran después. */
+  function saveClubTeamsCache(clubId, data) {
+    if (!FIRESTORE_ENABLED || !clubId) return Promise.resolve();
+    return initFirestoreSync().then(function () {
+      return import("https://www.gstatic.com/firebasejs/" + FIREBASE_SDK_VERSION + "/firebase-firestore.js");
+    }).then(function (dbMod) {
+      var ref = dbMod.doc(_db, "clubTeamsCache", String(clubId));
+      return withPermissionRetry(function () { return dbMod.setDoc(ref, data); });
+    }).catch(function () {});
   }
 
   /** Enlaces cortos para compartir una liga (shareLeague en app.js):
@@ -567,7 +669,7 @@
           return dbMod.setDoc(ref, data).then(function () { return code; });
         });
       }
-      return attempt(1);
+      return withPermissionRetry(function () { return attempt(1); });
     });
   }
   /** Lectura pública sin sesión (igual que fetchAppDefaults): quien abre un
@@ -608,7 +710,7 @@
         read: false,
         createdAt: dbMod.serverTimestamp()
       };
-      return dbMod.addDoc(dbMod.collection(_db, "messages"), data);
+      return withPermissionRetry(function () { return dbMod.addDoc(dbMod.collection(_db, "messages"), data); });
     });
   }
 
@@ -640,6 +742,9 @@
     fetchEscudoOverrides: fetchEscudoOverrides,
     saveEscudoOverride: saveEscudoOverride,
     registerFollowedLeague: registerFollowedLeague,
+    unregisterFollowedLeague: unregisterFollowedLeague,
+    fetchClubTeamsCache: fetchClubTeamsCache,
+    saveClubTeamsCache: saveClubTeamsCache,
     sendMessageToAdmin: sendMessageToAdmin,
     createShareLink: createShareLink,
     resolveShareLink: resolveShareLink

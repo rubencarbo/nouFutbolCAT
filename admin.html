@@ -104,6 +104,21 @@
   .top-user-info .sub { font: 500 11px Inter, sans-serif; color: var(--muted3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
   .top-user-visits { font: 800 15px Inter, sans-serif; color: var(--accent); flex-shrink: 0; text-align: right; }
   .top-user-visits .l { display: block; font: 600 9.5px Inter, sans-serif; color: var(--muted3); text-transform: uppercase; letter-spacing: .04em; }
+  .top-user-row--click { cursor: pointer; transition: border-color .15s ease, background .15s ease; border: 1px solid transparent; }
+  .top-user-row--click:hover, .top-user-row--click:active { border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .user-sort-tabs { display: flex; gap: 4px; background: color-mix(in srgb, var(--text) 5%, transparent); border-radius: 12px; padding: 4px; margin: 8px 0 2px; }
+  .user-sort-tabs button {
+    flex: 1; padding: 8px 0; border-radius: 8px; text-align: center; cursor: pointer;
+    font: 700 11px Inter, sans-serif; color: var(--muted2); transition: background .15s ease, color .15s ease;
+  }
+  .user-sort-tabs button.active { background: var(--bg-elevated); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .user-visit-list { display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow-y: auto; margin-top: 4px; }
+  .user-visit-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 12px; border-radius: 10px; background: var(--bg-input);
+  }
+  .user-visit-row .when { font: 700 12px Inter, sans-serif; color: var(--text); flex-shrink: 0; }
+  .user-visit-row .tabs { font: 500 11px Inter, sans-serif; color: var(--muted3); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .stat-bars { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 14px; padding: 6px 16px; }
   .stat-bar-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
   .stat-bars .stat-bar-row:first-child { border-top: none; }
@@ -310,6 +325,7 @@
               <div class="stat-card"><span class="v">{{ stats.totalVisits }}</span><span class="l">Visites totals</span></div>
               <div class="stat-card"><span class="v">{{ stats.visitsToday }}</span><span class="l">Visites avui</span></div>
               <div class="stat-card"><span class="v">{{ stats.usersWithEmail }}</span><span class="l">Amb email guardat</span></div>
+              <div class="stat-card stat-card--click" v-if="ghostUsers.length" @click="openGhostUsersModal" role="button" tabindex="0"><span class="v">{{ ghostUsers.length }}</span><span class="l">Buits (sense dades) ›</span></div>
             </div>
             <div class="stat-bars">
               <div class="stat-bar-row" v-for="day in stats.last7Days" :key="day.date">
@@ -540,29 +556,130 @@
           </div>
         </div>
       </div>
+
+      <div class="admin-section" id="club-share-section">
+        <div class="admin-section-head" @click="toggleSection('clubShare')">
+          <div class="admin-section-head-left"><h1>Compartir equips d'un club</h1></div>
+          <svg class="admin-section-chev" :class="{ open: sectionsOpen.clubShare }" width="16" height="16" viewBox="0 0 14 14" fill="none"><path d="M3.5 5.5 7 9l3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div class="admin-section-body" v-if="sectionsOpen.clubShare">
+          <p style="font:400 13px Inter, sans-serif;color:var(--muted2);max-width:60ch;line-height:1.5;margin:-10px 0 16px">
+            Genera un enllaç que, en obrir-lo, mostra a l'usuari tots els equips d'un club (Ribes C.D., Fundació P. F.Base Reus…) perquè pugui afegir-los com a lligues seguides amb un sol toc. El buscador de clubs de fcf.cat no es pot consultar automàticament des d'aquí (pinta els resultats amb JavaScript) — busca'l tu mateix i enganxa el codi o la URL del club.
+          </p>
+          <div class="pending-escudo-help-links">
+            <a href="https://www.fcf.cat/ca/clubs" target="_blank" rel="noopener" class="admin-btn">🔍 Cerca un club a fcf.cat ↗</a>
+          </div>
+          <div class="pending-escudo-url-row">
+            <input type="text" v-model="clubShareInput" placeholder="Codi del club (ex: 1450) o URL sencera" class="pending-escudo-url-input" @keyup.enter="resolveClubShareInput" />
+            <button type="button" class="admin-btn primary" @click="resolveClubShareInput" :disabled="clubShareLoading">{{ clubShareLoading ? 'Cercant…' : 'Cercar' }}</button>
+          </div>
+          <p v-if="clubShareError" style="font:500 12.5px Inter, sans-serif;color:#C75B52;margin-top:10px">{{ clubShareError }}</p>
+          <div v-if="clubSharePreview" style="margin-top:14px;padding:14px;border-radius:12px;background:var(--bg-input);border:1px solid var(--border)">
+            <div style="font:700 14px Inter, sans-serif;color:var(--text)">{{ clubSharePreview.name }}</div>
+            <div style="font:400 12.5px Inter, sans-serif;color:var(--muted2);margin-top:2px">{{ clubSharePreview.teamsCount }} equips · codi {{ clubSharePreview.id }}</div>
+            <div class="pending-escudo-url-row" style="margin-top:12px">
+              <input type="text" readonly :value="clubShareLinkUrl()" class="pending-escudo-url-input" @click="$event.target.select()" />
+              <button type="button" class="admin-btn primary" @click="copyClubShareLink">Copiar</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
 
-    <!-- ============ MODAL: usuaris més actius ============ -->
+    <!-- ============ MODAL: usuaris (llistat complet, cercable i ordenable) ============ -->
     <Transition name="modal">
     <div class="modal-backdrop center" v-if="topUsersModalOpen" @click.self="closeTopUsersModal">
       <div class="modal-dialog">
         <div class="modal-dialog-title">
-          <strong>Usuaris més actius</strong>
-          <span>Ordenats per nombre de visites</span>
+          <strong>Usuaris ({{ userListSorted.length }})</strong>
+          <span>Toca un usuari per veure el seu detall (visites d'avui, per setmana, historial complet)</span>
         </div>
-        <div class="top-users-list" v-if="topUsers.length">
-          <div class="top-user-row" v-for="(u, idx) in topUsers" :key="u.id">
+        <input type="text" class="club-search-input" v-model="userSearchQuery" placeholder="Cerca per nom o email…" autocomplete="off" style="margin-bottom:2px" />
+        <div class="user-sort-tabs">
+          <button type="button" :class="{ active: userSortBy === 'visits' }" @click="userSortBy = 'visits'">Total</button>
+          <button type="button" :class="{ active: userSortBy === 'week' }" @click="userSortBy = 'week'">Setmana</button>
+          <button type="button" :class="{ active: userSortBy === 'today' }" @click="userSortBy = 'today'">Avui</button>
+          <button type="button" :class="{ active: userSortBy === 'name' }" @click="userSortBy = 'name'">Nom</button>
+        </div>
+        <div class="top-users-list" v-if="userListSorted.length">
+          <div class="top-user-row top-user-row--click" v-for="(u, idx) in userListSorted" :key="u.id" @click="openUserDetail(u)">
             <span class="top-user-rank">{{ idx + 1 }}</span>
             <div class="top-user-info">
               <div class="name">{{ u.name }}</div>
               <div class="sub">{{ u.sub }}</div>
             </div>
-            <div class="top-user-visits"><span class="l">Visites</span>{{ u.visits }}</div>
+            <div class="top-user-visits">
+              <span class="l">{{ userSortBy === 'today' ? 'Avui' : (userSortBy === 'week' ? '7 dies' : 'Visites') }}</span>
+              {{ userSortBy === 'today' ? u.visitsToday : (userSortBy === 'week' ? u.visitsWeek : u.visits) }}
+            </div>
           </div>
         </div>
-        <div v-else class="stat-empty">Encara no hi ha dades d'usuaris.</div>
+        <div v-else class="stat-empty">{{ userSearchQuery ? 'Cap usuari coincideix amb la cerca.' : 'Encara no hi ha dades d\'usuaris.' }}</div>
         <div class="btn-row" style="margin-top:14px">
           <button type="button" class="btn btn-primary" style="flex:1" @click="closeTopUsersModal">Tancar</button>
+        </div>
+      </div>
+    </div>
+    </Transition>
+
+    <!-- ============ MODAL: detall d'un usuari ============ -->
+    <Transition name="modal">
+    <div class="modal-backdrop center" v-if="userDetailModalOpen" @click.self="closeUserDetail">
+      <div class="modal-dialog" v-if="selectedUser">
+        <div class="modal-dialog-title">
+          <strong>{{ selectedUser.name }}</strong>
+          <span>{{ selectedUser.email || selectedUser.id }}</span>
+        </div>
+        <div class="stat-grid" style="grid-template-columns:repeat(3,1fr)">
+          <div class="stat-card"><span class="v">{{ selectedUser.visits }}</span><span class="l">Visites totals</span></div>
+          <div class="stat-card"><span class="v">{{ selectedUser.visitsWeek }}</span><span class="l">Últims 7 dies</span></div>
+          <div class="stat-card"><span class="v">{{ selectedUser.visitsToday }}</span><span class="l">Avui</span></div>
+        </div>
+        <div class="stat-bars">
+          <div class="stat-bar-row" v-for="day in userDetailDays.days" :key="day.date">
+            <span class="d">{{ day.label }}</span>
+            <span class="track"><span class="fill" :style="{ width: (userDetailDays.maxDay ? (day.count / userDetailDays.maxDay * 100) : 0) + '%' }"></span></span>
+            <span class="n">{{ day.count }}</span>
+          </div>
+        </div>
+        <div class="section-label-row" style="margin-top:2px">
+          <span class="section-label">Historial de visites (les {{ Math.min(userDetailVisits.length, 200) }} més recents)</span>
+        </div>
+        <div class="user-visit-list" v-if="userDetailVisits.length">
+          <div class="user-visit-row" v-for="(v, idx) in userDetailVisits" :key="idx">
+            <span class="when">{{ v.label }}</span>
+            <span class="tabs" v-if="v.tabs.length">{{ v.tabs.join(' · ') }}</span>
+          </div>
+        </div>
+        <div v-else class="stat-empty">Sense historial de visites detallat.</div>
+        <div class="btn-row" style="margin-top:14px">
+          <button type="button" class="btn btn-secondary" style="flex:1" @click="closeUserDetail">Tancar</button>
+        </div>
+      </div>
+    </div>
+    </Transition>
+
+    <!-- ============ MODAL: usuaris fantasma (buits, sense cap dada) ============ -->
+    <Transition name="modal">
+    <div class="modal-backdrop center" v-if="ghostUsersModalOpen" @click.self="closeGhostUsersModal">
+      <div class="modal-dialog">
+        <div class="modal-dialog-title">
+          <strong>Usuaris buits</strong>
+          <span>Sense email, nom ni cap lliga — visites que no van deixar cap dada</span>
+        </div>
+        <div class="top-users-list" v-if="ghostUsers.length">
+          <div class="top-user-row" v-for="u in ghostUsers" :key="u.id">
+            <div class="top-user-info">
+              <div class="name" style="font-family:monospace;font-size:11.5px">{{ u.id }}</div>
+              <div class="sub">{{ u.visits }} {{ u.visits === 1 ? 'visita' : 'visites' }}</div>
+            </div>
+            <button type="button" class="admin-btn" style="color:#c0392b;border-color:color-mix(in srgb, #c0392b 40%, transparent)" @click="deleteGhostUser(u)">Esborrar</button>
+          </div>
+        </div>
+        <div v-else class="stat-empty">Cap usuari buit — tot net.</div>
+        <div class="btn-row" style="margin-top:14px">
+          <button type="button" class="btn btn-secondary" style="flex:1" @click="closeGhostUsersModal">Tancar</button>
+          <button type="button" class="btn btn-primary" style="flex:1" :disabled="!ghostUsers.length || ghostUsersDeleting" @click="deleteAllGhostUsers">{{ ghostUsersDeleting ? 'Esborrant…' : 'Esborrar tots' }}</button>
         </div>
       </div>
     </div>
@@ -853,6 +970,12 @@
                 qs.forEach(function (d) { var data = d.data() || {}; data.__id = d.id; out.push(data); });
                 return out;
               });
+            },
+            // Borra un users/{id} — solo pensado para los documentos
+            // "fantasma" sin ningún dato real (ver isGhostUser más abajo),
+            // desde el botón de limpieza del visor de estadísticas.
+            deleteUser: function (id) {
+              return dbMod.deleteDoc(dbMod.doc(db, "users", id));
             },
             listLeagues: function () {
               return dbMod.getDocs(dbMod.collection(db, "leagues")).then(function (qs) {
@@ -1164,6 +1287,7 @@
         var parts = dateKey.split("-");
         return parts[2] + "/" + parts[1];
       }
+      function keyOf(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
 
       // ---- Editor de temes: utilidades de color ----
       var THEME_TOKENS = ["--bg", "--bg-elevated", "--border", "--text", "--muted", "--muted2", "--muted3", "--muted4", "--accent", "--warn", "--live"];
@@ -1265,7 +1389,7 @@
           // Cada sección del panel es un desplegable independiente, cerrado
           // por defecto — con tantas secciones, tenerlas todas abiertas a la
           // vez hacía la pantalla muy larga y difícil de escanear de un vistazo.
-          var sectionsOpen = Vue.reactive({ messages: false, stats: false, themes: false, loyalty: false, defaults: false, escudos: false });
+          var sectionsOpen = Vue.reactive({ messages: false, stats: false, themes: false, loyalty: false, defaults: false, escudos: false, clubShare: false });
           function toggleSection(id) { sectionsOpen[id] = !sectionsOpen[id]; }
 
           var appThemeId = Vue.ref(FACTORY_DEFAULTS.themeId);
@@ -1328,8 +1452,85 @@
           // ---- Visor d'estadístiques ----
           var statsLoading = Vue.ref(true);
           var stats = Vue.ref(null);
-          var topUsers = Vue.ref([]);
+          // Llistat COMPLET d'usuaris (no només els 25 més actius com abans),
+          // cercable per nom/email i ordenable per total/setmana/avui/nom —
+          // cada entrada porta ja calculats visitsToday/visitsWeek i guarda
+          // el document original a .raw, perquè openUserDetail() pueda
+          // mostrar el seu historial complet sense tornar a llegir res.
+          var allUsersRaw = Vue.ref([]);
+          var userSearchQuery = Vue.ref("");
+          var userSortBy = Vue.ref("visits"); // "visits" | "week" | "today" | "name"
           var topUsersModalOpen = Vue.ref(false);
+          var selectedUser = Vue.ref(null);
+          var userDetailModalOpen = Vue.ref(false);
+          var userListSorted = Vue.computed(function () {
+            var q = userSearchQuery.value.trim().toLowerCase();
+            var list = q
+              ? allUsersRaw.value.filter(function (u) {
+                  return (u.name && u.name.toLowerCase().indexOf(q) !== -1) || (u.email && u.email.toLowerCase().indexOf(q) !== -1);
+                })
+              : allUsersRaw.value.slice();
+            var key = userSortBy.value;
+            list.sort(function (a, b) {
+              if (key === "name") return a.name.localeCompare(b.name);
+              if (key === "today") return b.visitsToday - a.visitsToday;
+              if (key === "week") return b.visitsWeek - a.visitsWeek;
+              return b.visits - a.visits;
+            });
+            return list;
+          });
+          function openUserDetail(u) { selectedUser.value = u; userDetailModalOpen.value = true; }
+          function closeUserDetail() { userDetailModalOpen.value = false; }
+          /** "Avui, 14:32" / "Ahir, 09:05" / "12/09, 18:20" — igual de
+           *  legible tanto para una visita de hace un rato como para una de
+           *  hace semanas, sin tener que calcular nada a ojo. */
+          function formatVisitTime(ts) {
+            if (!ts) return "";
+            var d = new Date(ts);
+            var now = new Date();
+            var hh = String(d.getHours()).padStart(2, "0"), mm = String(d.getMinutes()).padStart(2, "0");
+            var time = hh + ":" + mm;
+            var sameDay = d.toDateString() === now.toDateString();
+            if (sameDay) return "Avui, " + time;
+            var yesterday = new Date(now); yesterday.setDate(yesterday.getDate() - 1);
+            if (d.toDateString() === yesterday.toDateString()) return "Ahir, " + time;
+            return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + ", " + time;
+          }
+          var userDetailVisits = Vue.computed(function () {
+            if (!selectedUser.value) return [];
+            var list = (selectedUser.value.raw.activity && selectedUser.value.raw.activity.visits) || [];
+            return list.slice().reverse().map(function (v) {
+              return { label: formatVisitTime(v.ts), tabs: v.tabs || [] };
+            });
+          });
+          var userDetailDays = Vue.computed(function () {
+            if (!selectedUser.value) return { days: [], maxDay: 1 };
+            var daily = (selectedUser.value.raw.activity && selectedUser.value.raw.activity.daily) || {};
+            var today = new Date();
+            var todayKey = keyOf(today);
+            var days = [];
+            for (var i = 6; i >= 0; i--) {
+              var d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
+              var k = keyOf(d);
+              days.push({ date: k, label: dayLabel(k, todayKey), count: daily[k] || 0 });
+            }
+            var maxDay = Math.max.apply(null, days.map(function (d) { return d.count; }).concat([1]));
+            return { days: days, maxDay: maxDay };
+          });
+          // "Usuaris fantasma": documents users/{id} sense NINGUNA dada real
+          // (ni email, ni nom, ni foto, ni cap lliga) — abans es creaven a
+          // cada visita encara que l'usuari no toqués res (un navegador nou,
+          // una finestra d'incògnit, un dispositiu de prova...); des d'ara
+          // l'app ja no els crea (ver comentari a syncToFirestore en
+          // app.js), però aquesta llista permet netejar d'un cop els que ja
+          // existien abans d'aquest canvi.
+          var ghostUsers = Vue.ref([]);
+          var ghostUsersModalOpen = Vue.ref(false);
+          var ghostUsersDeleting = Vue.ref(false);
+          function isGhostUser(u) {
+            var p = (u && u.profile) || {};
+            return !p.email && !p.userName && !p.avatarUrl && !(u && u.favoritas && u.favoritas.length);
+          }
           function userDisplay(u) {
             var name = (u.profile && u.profile.userName) || (u.profile && u.profile.email) || "Usuari anònim";
             var subParts = [];
@@ -1345,11 +1546,10 @@
           function loadStats() {
             statsLoading.value = true;
             whenAdminDbReady(function (db) {
-              if (!db) { stats.value = null; topUsers.value = []; statsLoading.value = false; return; }
+              if (!db) { stats.value = null; allUsersRaw.value = []; statsLoading.value = false; return; }
               db.listUsers()
                 .then(function (users) {
                   var today = new Date();
-                  function keyOf(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
                   var todayKey = keyOf(today);
                   var dailyTotals = {};
                   var days = [];
@@ -1376,22 +1576,63 @@
                     last7Days: last7Days,
                     maxDay: maxDay
                   };
-                  topUsers.value = users
-                    .slice()
-                    .sort(function (a, b) { return ((b && b.visits) || 0) - ((a && a.visits) || 0); })
-                    .slice(0, 25)
-                    .map(function (u) {
-                      var disp = userDisplay(u || {});
-                      return { id: u.__id || disp.name, name: disp.name, sub: disp.sub, visits: (u && u.visits) || 0 };
-                    });
+                  // Cada usuario lleva ya calculado visitsToday/visitsWeek
+                  // (para el listado ordenable) y guarda el documento
+                  // original en .raw (para el detalle: historial completo,
+                  // gráfico de 7 días propio) — todo sale de los mismos
+                  // datos que ya trae listUsers(), sin ninguna lectura extra.
+                  allUsersRaw.value = users.map(function (u) {
+                    var disp = userDisplay(u || {});
+                    var daily = (u && u.activity && u.activity.daily) || {};
+                    var visitsWeek = days.reduce(function (sum, k) { return sum + (daily[k] || 0); }, 0);
+                    return {
+                      id: u.__id || disp.name, name: disp.name, sub: disp.sub,
+                      email: (u.profile && u.profile.email) || "",
+                      visits: (u && u.visits) || 0,
+                      visitsToday: daily[todayKey] || 0,
+                      visitsWeek: visitsWeek,
+                      raw: u
+                    };
+                  });
+                  ghostUsers.value = users.filter(isGhostUser).map(function (u) {
+                    return { id: u.__id, visits: (u && u.visits) || 0 };
+                  });
                 })
-                .catch(function () { stats.value = null; topUsers.value = []; })
+                .catch(function () { stats.value = null; allUsersRaw.value = []; ghostUsers.value = []; })
                 .then(function () { statsLoading.value = false; });
             });
           }
           loadStats();
           function openTopUsersModal() { topUsersModalOpen.value = true; }
           function closeTopUsersModal() { topUsersModalOpen.value = false; }
+          function openGhostUsersModal() { ghostUsersModalOpen.value = true; }
+          function closeGhostUsersModal() { ghostUsersModalOpen.value = false; }
+          function deleteGhostUser(u) {
+            whenAdminDbReady(function (db) {
+              if (!db) return;
+              db.deleteUser(u.id).then(function () {
+                ghostUsers.value = ghostUsers.value.filter(function (x) { return x.id !== u.id; });
+                if (stats.value) stats.value.totalUsers = Math.max(0, stats.value.totalUsers - 1);
+              }).catch(function (e) { console.warn("No s'ha pogut esborrar l'usuari fantasma:", e); });
+            });
+          }
+          function deleteAllGhostUsers() {
+            if (!ghostUsers.value.length || ghostUsersDeleting.value) return;
+            if (!window.confirm("Esborrar " + ghostUsers.value.length + " usuaris buits (sense email, nom ni cap lliga)? No es pot desfer.")) return;
+            ghostUsersDeleting.value = true;
+            whenAdminDbReady(function (db) {
+              if (!db) { ghostUsersDeleting.value = false; return; }
+              var toDelete = ghostUsers.value.slice();
+              Promise.all(toDelete.map(function (u) { return db.deleteUser(u.id).catch(function () {}); }))
+                .then(function () {
+                  var deletedIds = {};
+                  toDelete.forEach(function (u) { deletedIds[u.id] = true; });
+                  ghostUsers.value = ghostUsers.value.filter(function (u) { return !deletedIds[u.id]; });
+                  if (stats.value) stats.value.totalUsers = Math.max(0, stats.value.totalUsers - toDelete.length);
+                  ghostUsersDeleting.value = false;
+                });
+            });
+          }
 
           // ---- Missatges d'usuaris (colección messages/, ver
           // sendMessageToAdmin en firestore-sync.js). Sección propia, igual
@@ -1620,6 +1861,62 @@
                 })
                 .catch(function () { toast("No s'ha pogut guardar l'escut"); });
             });
+          }
+
+          // ---- Compartir enllaç amb els equips d'un club ----
+          // https://www.fcf.cat/ca/clubs?search=... (el buscador) no es pot
+          // llegir des d'aquí (mateix problema que "Escuts pendents": pinta
+          // els resultats amb JavaScript). Però la fitxa d'UN club concret SÍ
+          // fa una crida JSON real, confirmada mirant el Network tab del
+          // navegador: https://www.fcf.cat/api/clubs/{id}. Per això l'admin
+          // introdueix l'ID (o enganxa la URL sencera del club, se n'extreu
+          // l'ID igualment) en comptes de buscar per nom des d'aquí — el
+          // buscador de fcf.cat, obert en una altra pestanya, és l'ajuda per
+          // trobar aquest ID, igual que als "Escuts pendents".
+          var clubShareInput = Vue.ref("");
+          var clubShareLoading = Vue.ref(false);
+          var clubShareError = Vue.ref("");
+          var clubSharePreview = Vue.ref(null); // { id, name, teamsCount }
+          function extractClubId(input) {
+            var s = (input || "").trim();
+            var m = s.match(/(\d+)\s*\/?\s*$/);
+            return m ? m[1] : "";
+          }
+          function resolveClubShareInput() {
+            var id = extractClubId(clubShareInput.value);
+            clubShareError.value = "";
+            clubSharePreview.value = null;
+            if (!id) { clubShareError.value = "Escriu un codi de club vàlid (o enganxa la URL del club)."; return; }
+            clubShareLoading.value = true;
+            var target = "https://www.fcf.cat/api/clubs/" + encodeURIComponent(id);
+            var full = FCF_PROXY_FUNCTION_URL + "?url=" + encodeURIComponent(target);
+            fetch(full, { headers: { Accept: "application/json" } })
+              .then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.json(); })
+              .then(function (data) {
+                if (!data || !data.data || !data.data.info) throw new Error("Club no trobat");
+                clubSharePreview.value = {
+                  id: id,
+                  name: data.data.info.NOMBRE || ("Club " + id),
+                  teamsCount: (data.data.teams || []).length
+                };
+              })
+              .catch(function (e) {
+                clubShareError.value = "No s'ha pogut trobar aquest club (" + (e && e.message ? e.message : "error") + ").";
+              })
+              .then(function () { clubShareLoading.value = false; });
+          }
+          function clubShareLinkUrl() {
+            if (!clubSharePreview.value) return "";
+            return location.origin + "/?club=" + clubSharePreview.value.id;
+          }
+          function copyClubShareLink() {
+            var url = clubShareLinkUrl();
+            if (!url) return;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(url).then(function () { toast("Enllaç copiat"); }).catch(function () { toast(url); });
+            } else {
+              toast(url);
+            }
           }
 
           // ---- Sistema de fidelització: catàleg de logros (racha + visites) ----
@@ -1871,8 +2168,15 @@
             setAppFontSize: setAppFontSize, setAppNavStyle: setAppNavStyle, setAppFabStyle: setAppFabStyle,
             setAppTagStyle: setAppTagStyle, setAppLang: setAppLang,
             statsLoading: statsLoading, stats: stats, loadStats: loadStats,
-            topUsers: topUsers, topUsersModalOpen: topUsersModalOpen,
+            userListSorted: userListSorted, userSearchQuery: userSearchQuery, userSortBy: userSortBy,
+            topUsersModalOpen: topUsersModalOpen,
             openTopUsersModal: openTopUsersModal, closeTopUsersModal: closeTopUsersModal,
+            selectedUser: selectedUser, userDetailModalOpen: userDetailModalOpen,
+            userDetailVisits: userDetailVisits, userDetailDays: userDetailDays,
+            openUserDetail: openUserDetail, closeUserDetail: closeUserDetail,
+            ghostUsers: ghostUsers, ghostUsersModalOpen: ghostUsersModalOpen, ghostUsersDeleting: ghostUsersDeleting,
+            openGhostUsersModal: openGhostUsersModal, closeGhostUsersModal: closeGhostUsersModal,
+            deleteGhostUser: deleteGhostUser, deleteAllGhostUsers: deleteAllGhostUsers,
             messages: messages, messagesLoading: messagesLoading,
             messagesLoadError: messagesLoadError, messagesLoadErrorMessage: messagesLoadErrorMessage,
             unreadMessagesCount: unreadMessagesCount, scrollToMessages: scrollToMessages,
@@ -1885,6 +2189,9 @@
             escudoAssignOpenFor: escudoAssignOpenFor, escudoUrlDraft: escudoUrlDraft,
             openEscudoAssignFor: openEscudoAssignFor, confirmPendingEscudo: confirmPendingEscudo,
             loadPendingEscudos: loadPendingEscudos, scrollToPendingEscudos: scrollToPendingEscudos,
+            clubShareInput: clubShareInput, clubShareLoading: clubShareLoading, clubShareError: clubShareError,
+            clubSharePreview: clubSharePreview, resolveClubShareInput: resolveClubShareInput,
+            clubShareLinkUrl: clubShareLinkUrl, copyClubShareLink: copyClubShareLink,
             googleImagesSearchUrl: googleImagesSearchUrl, fcfClubsSearchUrl: fcfClubsSearchUrl,
             uiMode: uiMode, toggleUiMode: toggleUiMode,
             milestones: MILESTONES, milestonesLoading: milestonesLoading, milestonesEnabled: milestonesEnabled,

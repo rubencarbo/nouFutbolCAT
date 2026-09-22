@@ -54,6 +54,19 @@
     margin: 0 auto 18px; max-width: 340px; text-align: center; font: 400 11px Inter, sans-serif;
     color: var(--muted4); line-height: 1.5;
   }
+  /* Antes era un .btn-primary genérico con solo la altura tocada a mano —
+     al ser el único CTA de toda la pantalla (fondo oscuro, sin nada más
+     alrededor que compita), se queda corto de presencia. Más alto, letras
+     más separadas y un resplandor de acento más marcado detrás — mismo
+     lenguaje que un botón de "comprar"/"entrar" bien resuelto, no un botón
+     de formulario cualquiera. */
+  .login-submit-btn {
+    height: 56px; margin-top: 8px; gap: 10px;
+    font-size: 14.5px; letter-spacing: .3px; text-transform: uppercase;
+    box-shadow: 0 10px 30px color-mix(in srgb, var(--accent) 32%, transparent);
+    transition: transform .12s ease, box-shadow .15s ease;
+  }
+  .login-submit-btn:active:not(:disabled) { transform: scale(.98); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 26%, transparent); }
 </style>
 </head>
 <body>
@@ -82,7 +95,11 @@
             <span class="toggle-pass" @click="showPass = !showPass">{{ showPass ? 'Amagar' : 'Mostrar' }}</span>
           </div>
         </div>
-        <button type="submit" class="btn btn-primary" style="height:55px;margin-top:6px" :disabled="loading">{{ loading ? 'Iniciant sessió…' : 'Iniciar sessió' }}</button>
+        <button type="submit" class="btn btn-primary login-submit-btn" :disabled="loading">
+          <span v-if="loading" class="btn-spinner" style="border-color:var(--on-accent);border-top-color:transparent"></span>
+          <svg v-else width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="3.3" y="7.2" width="9.4" height="6.5" rx="1.6" stroke="currentColor" stroke-width="1.4"/><path d="M5.2 7.2V4.9a2.8 2.8 0 0 1 5.6 0v2.3" stroke="currentColor" stroke-width="1.4"/></svg>
+          {{ loading ? 'Iniciant sessió…' : 'Iniciar sessió' }}
+        </button>
       </form>
 
       <p class="login-note" style="margin-top:30px">Accés reservat a l'equip d'administració de nouFutbolCAT.</p>

@@ -96,18 +96,23 @@
             </div>
             <div class="standings-list" :class="{ 'style-gapped': standingsStyle === 'gapped' }" :style="{ '--standings-gap': standingsGap + 'px' }">
               <template v-for="(row, idx) in standings" :key="row.id">
-                <div v-if="!isFavoriteTeam(row.name)" class="standing-row" :class="zoneClass(row)">
+                <div v-if="!isFavoriteTeam(row.name)" class="standing-row" :class="[zoneClass(row), idx < 3 ? 'rank-' + (idx + 1) : (idx >= standings.length - 3 ? 'zone-danger' : 'zone-mid')]">
                   <div class="standing-zone"></div>
                   <span class="standing-pos">{{ idx + 1 }}</span>
                   <div class="standing-badge" @click="openTeam(row.id, row.name, row.escudo)">
                     <img :src="badgeUrl(row.escudo, row.name)" alt="" @error="$event.target.src = initialsDataUri(row.name)" />
                   </div>
-                  <span class="standing-name" @click="openTeam(row.id, row.name, row.escudo)">{{ row.name }}</span>
+                  <div class="standing-name-col">
+                    <span class="standing-name" @click="openTeam(row.id, row.name, row.escudo)">{{ row.name }}</span>
+                    <div class="standing-form-dots">
+                      <span class="form-dot" v-for="(item, i) in teamFormFull(row.id)" :key="'sfd'+row.id+i" :class="item.r"></span>
+                    </div>
+                  </div>
                   <span class="standing-pj">{{ row.pj }}</span>
                   <span class="standing-dg">{{ row.dg > 0 ? '+' + row.dg : row.dg }}</span>
                   <span class="standing-pts">{{ row.pts }}</span>
                 </div>
-                <div v-else class="fav-card">
+                <div v-else class="fav-card" :class="idx < 3 ? 'rank-' + (idx + 1) : (idx >= standings.length - 3 ? 'zone-danger' : 'zone-mid')">
                   <div class="fav-card-head" @click="openTeam(row.id, row.name, row.escudo)">
                     <span class="standing-pos">{{ idx + 1 }}</span>
                     <div class="fav-card-badge">
@@ -225,9 +230,9 @@
                   <span class="name">{{ m.NOMBRE_CASA }}</span>
                 </div>
                 <div class="fav-hero-score">
-                  <span class="num"><template v-if="isPlayed(m)">{{ m.GOLES_CASA }}<span style="opacity:.4"> · </span>{{ m.GOLES_FUERA }}</template><template v-else>{{ t.vs }}</template></span>
-                  <span class="st">{{ isPlayed(m) ? t.final : formatTime(m.COMIENZO1) }}</span>
-                  <span class="date" v-if="!isPlayed(m)">{{ formatDayHeader((m.COMIENZO1 || '').slice(0, 10)) }}</span>
+                  <span class="num"><template v-if="hasScore(m)">{{ m.GOLES_CASA }}<span style="opacity:.4"> · </span>{{ m.GOLES_FUERA }}</template><template v-else>{{ t.vs }}</template></span>
+                  <span class="st">{{ isPlayed(m) ? t.final : (hasScore(m) ? t.live : formatTime(m.COMIENZO1)) }}</span>
+                  <span class="date" v-if="!hasScore(m)">{{ formatDayHeader((m.COMIENZO1 || '').slice(0, 10)) }}</span>
                 </div>
                 <div class="fav-hero-side opp">
                   <div class="fav-hero-badge">
@@ -252,8 +257,8 @@
               <div class="match-list">
                 <div class="match-row" v-for="m in group.matches" :key="m.CODACTA" @click="openActa(m)">
                   <div class="match-status">
-                    <span class="st">{{ isPlayed(m) ? t.final : formatTime(m.COMIENZO1) }}</span>
-                    <span class="sub" v-if="!isPlayed(m)">{{ t.scheduled }}</span>
+                    <span class="st">{{ isPlayed(m) ? t.final : (hasScore(m) ? t.live : formatTime(m.COMIENZO1)) }}</span>
+                    <span class="sub" v-if="!hasScore(m)">{{ t.scheduled }}</span>
                   </div>
                   <div class="match-divider"></div>
                   <div class="match-teams">
@@ -262,14 +267,14 @@
                         <img :src="badgeUrl(m.ESCUDO_CASA, m.NOMBRE_CASA)" alt="" @error="$event.target.src = initialsDataUri(m.NOMBRE_CASA)" />
                       </div>
                       <span class="match-team-name">{{ m.NOMBRE_CASA }}</span>
-                      <span class="match-team-score">{{ isPlayed(m) ? m.GOLES_CASA : '–' }}</span>
+                      <span class="match-team-score">{{ hasScore(m) ? m.GOLES_CASA : '–' }}</span>
                     </div>
                     <div class="match-team-line">
                       <div class="match-team-badge" @click.stop="openTeam(m.CODEQUIPO_FUERA, m.NOMBRE_FUERA, m.ESCUDO_FUERA)">
                         <img :src="badgeUrl(m.ESCUDO_FUERA, m.NOMBRE_FUERA)" alt="" @error="$event.target.src = initialsDataUri(m.NOMBRE_FUERA)" />
                       </div>
                       <span class="match-team-name">{{ m.NOMBRE_FUERA }}</span>
-                      <span class="match-team-score">{{ isPlayed(m) ? m.GOLES_FUERA : '–' }}</span>
+                      <span class="match-team-score">{{ hasScore(m) ? m.GOLES_FUERA : '–' }}</span>
                     </div>
                     <div class="match-venue" v-if="m.CAMPO" @click.stop="openField(m)">📍 {{ m.CAMPO }}</div>
                   </div>
@@ -466,19 +471,14 @@
             <div class="settings-row" :class="{ open: leaguesAccordionOpen }" @click="toggleLeaguesAccordion">
               <div class="settings-row-text">
                 <span>{{ t.favorites }}</span>
-                <span>{{ favoritas.length }}/5 {{ t.followedCount }}</span>
+                <span>{{ favoritas.length }}/{{ maxFavoritas }} {{ t.followedCount }}</span>
               </div>
               <svg class="chev" width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3.5 5.5 7 9l3.5-3.5" stroke="#8B9491" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </div>
             <div class="leagues-accordion-panel" v-if="leaguesAccordionOpen">
-              <Transition name="pop"><div class="confirm-box" v-if="confirmDeleteIdx !== null">
-                <p>{{ t.confirmDelete }}</p>
-                <p class="hint">{{ t.confirmDeleteHint }}</p>
-                <div class="btn-row" style="margin-top:0">
-                  <button class="btn btn-secondary" @click="cancelRemove">{{ t.cancel }}</button>
-                  <button class="btn btn-primary" @click="confirmRemove">{{ t.remove }}</button>
-                </div>
-              </div></Transition>
+              <p class="favoritas-unlock-hint" v-if="nextFavoritasUnlock">
+                {{ t.favoritasNextUnlock.replace('{n}', nextFavoritasUnlock.max).replace('{v}', nextFavoritasUnlock.visits).replace('{c}', visitCount) }}
+              </p>
               <template v-if="favoritas.length">
                 <template v-for="(f, i) in favoritas" :key="f.key">
                 <div class="league-row" :class="{ active: activeLeagueIdx === i }" @click="aliasEditIdx !== i && favTeamEditIdx !== i && selectLeague(i)">
@@ -495,14 +495,18 @@
                   <template v-if="aliasEditIdx !== i">
                     <span class="name">{{ leagueLabel(f) }}</span>
                     <div class="league-row-actions">
-                      <div class="league-row-icon" @click.stop="startEditAlias(i)" :title="t.editAlias">✏️</div>
+                      <div class="league-row-icon" @click.stop="startEditAlias(i)" :title="t.editAlias">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M11.3 2.1 13.9 4.7 5.3 13.3 2 14l.7-3.3Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M9.7 3.7 12.3 6.3" stroke="currentColor" stroke-width="1.4"/></svg>
+                      </div>
                       <div class="league-row-icon" :class="{ 'fav-team-set': f.favTeam }" @click.stop="startFavTeamEdit(i)" :title="t.favTeam">
-                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M8 1.3 13.5 3.1v4.2C13.5 12 8 14.7 8 14.7S2.5 12 2.5 7.3V3.1Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 1.3 13.5 3.1v4.2C13.5 12 8 14.7 8 14.7S2.5 12 2.5 7.3V3.1Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
                       </div>
                       <div class="league-row-icon" @click.stop="shareLeague(f)" :title="t.shareLeague">
-                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="12.5" cy="3.5" r="1.8" stroke="currentColor" stroke-width="1.3"/><circle cx="3.5" cy="8" r="1.8" stroke="currentColor" stroke-width="1.3"/><circle cx="12.5" cy="12.5" r="1.8" stroke="currentColor" stroke-width="1.3"/><path d="M5.1 7.1 10.9 4.4M5.1 8.9 10.9 11.6" stroke="currentColor" stroke-width="1.3"/></svg>
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="12.5" cy="3.5" r="1.8" stroke="currentColor" stroke-width="1.3"/><circle cx="3.5" cy="8" r="1.8" stroke="currentColor" stroke-width="1.3"/><circle cx="12.5" cy="12.5" r="1.8" stroke="currentColor" stroke-width="1.3"/><path d="M5.1 7.1 10.9 4.4M5.1 8.9 10.9 11.6" stroke="currentColor" stroke-width="1.3"/></svg>
                       </div>
-                      <div class="league-row-icon" @click.stop="requestRemove(i)" :title="t.remove">🗑️</div>
+                      <div class="league-row-icon icon-remove" @click.stop="requestRemove(i)" :title="t.remove">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 4.5h10M6.3 4.5V3a1 1 0 0 1 1-1h1.4a1 1 0 0 1 1 1v1.5M4.3 4.5l.5 8.6a1 1 0 0 0 1 .9h4.4a1 1 0 0 0 1-.9l.5-8.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.5 7.3v3.6M9.5 7.3v3.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+                      </div>
                     </div>
                   </template>
                   <template v-else>
@@ -513,33 +517,6 @@
                     </div>
                   </template>
                 </div>
-                <div class="league-fav-team-panel" v-if="favTeamEditIdx === i" @click.stop>
-                  <div class="league-fav-team-current" v-if="f.favTeam">
-                    <img :src="badgeUrl(f.favTeamEscudo, f.favTeam)" alt="" @error="$event.target.src = initialsDataUri(f.favTeam)" />
-                    <span>{{ f.favTeam }}</span>
-                    <button type="button" class="field-clear-btn field-clear-btn--inline" @click="clearFavTeamEdit" :aria-label="t.clearField">
-                      <svg width="12" height="12" viewBox="0 0 14 14" fill="none"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-                    </button>
-                  </div>
-                  <div style="position:relative">
-                    <input type="text" v-model="favTeamDraft" @focus="favTeamSuggestOpen = true" @input="favTeamSuggestOpen = true"
-                      :placeholder="t.favTeamPlaceholder" autocomplete="off"
-                      style="width:100%;height:44px;padding:0 13px;border-radius:12px;background:var(--bg-input);border:1px solid var(--border);color:var(--text);font:500 calc(15px * var(--font-scale)) var(--font-family)" />
-                    <Transition name="pop"><div class="team-suggest-panel" v-if="favTeamSuggestOpen && favTeamSuggestions.length">
-                      <div class="team-suggest-row" v-for="tm in favTeamSuggestions" :key="tm.name" @mousedown.prevent="selectFavTeamSuggestion(tm)">
-                        <div class="team-suggest-badge">
-                          <img :src="badgeUrl(tm.escudo, tm.name)" alt="" @error="$event.target.src = initialsDataUri(tm.name)" />
-                        </div>
-                        <span>{{ tm.name }}</span>
-                      </div>
-                    </div></Transition>
-                  </div>
-                  <span class="field-hint">{{ t.favTeamHint }}</span>
-                  <div class="btn-row" style="margin-top:10px">
-                    <button type="button" class="btn btn-secondary" @click="cancelFavTeamEdit">{{ t.cancel }}</button>
-                    <button type="button" class="btn btn-primary" @click="saveFavTeamEdit">{{ t.save }}</button>
-                  </div>
-                </div>
                 </template>
               </template>
               <p v-else style="padding:12px 0 6px;font-size:calc(12.5px * var(--font-scale));color:var(--muted2)">{{ t.noFavorites }}</p>
@@ -547,12 +524,12 @@
           </div>
 
           <div class="settings-card" style="margin-bottom:0">
-            <div class="settings-row" @click="openAddLeagueModal">
-              <div class="settings-row-text">
-                <span>{{ t.addLeague }}</span>
-                <span>{{ lang === 'cat' ? 'Temporada, disciplina i competició' : 'Temporada, disciplina y competición' }}</span>
-              </div>
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M5.5 3.5 9 7l-3.5 3.5" stroke="#8B9491" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <div class="settings-action-row">
+              <button type="button" class="settings-action-btn" @click="openAddLeagueModal">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                {{ t.addLeague }}
+              </button>
+              <span class="settings-action-hint">{{ lang === 'cat' ? 'Temporada, disciplina i competició, o per club' : 'Temporada, disciplina y competición, o por club' }}</span>
             </div>
           </div>
 
@@ -640,12 +617,12 @@
               <span class="section-label">{{ t.installSettingsTitle }}</span>
             </div>
             <div class="settings-card">
-              <div class="settings-row" @click="installApp">
-                <div class="settings-row-text">
-                  <span>{{ t.installSettingsTitle }}</span>
-                  <span>{{ isIOS ? t.installSettingsHintIOS : t.installSettingsHint }}</span>
-                </div>
-                <svg class="chev" width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3.5 5.5 7 9l3.5-3.5" stroke="#8B9491" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <div class="settings-action-row">
+                <button type="button" class="settings-action-btn" @click="installApp">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M8 1.5v8M4.5 6.5 8 10l3.5-3.5M2.5 11.5v1.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  {{ t.installSettingsTitle }}
+                </button>
+                <span class="settings-action-hint">{{ isIOS ? t.installSettingsHintIOS : t.installSettingsHint }}</span>
               </div>
             </div>
           </template>
@@ -655,31 +632,23 @@
             <span class="section-label">{{ t.dataSection }}</span>
           </div>
           <div class="settings-card">
-            <div class="field-row">
-              <button type="button" class="btn btn-secondary" style="width:100%;gap:9px" :disabled="loading || !favoritas.length" @click="forceReloadLeague">
-                <span v-if="loading" class="btn-spinner"></span>{{ loading ? t.loading : t.forceReload }}
+            <div class="settings-action-row">
+              <button type="button" class="settings-action-btn" :disabled="loading || !favoritas.length" @click="forceReloadLeague">
+                <span v-if="loading" class="btn-spinner" style="border-color:var(--on-accent);border-top-color:transparent"></span>
+                <svg v-else width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M13.3 8.2A5.3 5.3 0 1 1 11.7 4.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M13.3 2.5v3.9H9.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                {{ loading ? t.loading : t.forceReloadShort }}
               </button>
-              <span class="field-hint">{{ t.forceReloadHint }}</span>
-            </div>
-          </div>
-
-          <div class="settings-card" v-if="syncStatus.at">
-            <div class="settings-row" style="cursor:default">
-              <div class="settings-row-text">
-                <span>{{ t.syncStatusLabel }}</span>
-                <span>{{ syncStatus.state === 'ok' ? t.syncStatusOk : (syncStatus.state === 'error' ? (t.syncStatusError + (syncStatus.message ? ' (' + syncStatus.message + ')' : '')) : (syncStatus.state === 'disabled' ? t.syncStatusDisabled : t.syncStatusIdle)) }} · {{ new Date(syncStatus.at).toLocaleTimeString() }}</span>
-              </div>
-              <span class="sync-dot" :class="syncStatus.state"></span>
+              <span class="settings-action-hint">{{ t.forceReloadHint }}</span>
             </div>
           </div>
 
           <div class="settings-card" style="margin-bottom:0">
-            <div class="settings-row" @click="openContactModal">
-              <div class="settings-row-text">
-                <span>{{ t.contactAdmin }}</span>
-                <span>{{ t.contactAdminHint }}</span>
-              </div>
-              <svg class="chev" width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3.5 5.5 7 9l3.5-3.5" stroke="#8B9491" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <div class="settings-action-row">
+              <button type="button" class="settings-action-btn" @click="openContactModal">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M2 4.2h12v7.2H8.6L5.2 14v-2.6H2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M4.8 6.8h6.4M4.8 9h4.2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+                {{ t.contactAdmin }}
+              </button>
+              <span class="settings-action-hint">{{ t.contactAdminHint }}</span>
             </div>
           </div>
 
@@ -767,6 +736,59 @@
           <div class="btn-row" style="margin-top:0">
             <button type="button" class="btn btn-secondary" @click="closeNameModal">{{ t.cancel }}</button>
             <button type="button" class="btn btn-primary" @click="saveName">{{ t.save }}</button>
+          </div>
+        </div>
+      </div>
+      </Transition>
+
+      <!-- ============== MODAL: confirmar eliminar liga ============== -->
+      <Transition name="modal">
+      <div class="modal-backdrop center" v-if="confirmDeleteIdx !== null" @click.self="cancelRemove">
+        <div class="modal-dialog">
+          <div class="modal-dialog-title">
+            <strong>{{ t.confirmDelete }}</strong>
+            <span>{{ t.confirmDeleteHint }}</span>
+          </div>
+          <div class="btn-row" style="margin-top:0">
+            <button type="button" class="btn btn-secondary" style="flex:1" @click="cancelRemove">{{ t.cancel }}</button>
+            <button type="button" class="btn btn-danger" style="flex:1" @click="confirmRemove">{{ t.remove }}</button>
+          </div>
+        </div>
+      </div>
+      </Transition>
+
+      <!-- ============== MODAL: equipo favorito (y su escudo) de una liga ============== -->
+      <Transition name="modal">
+      <div class="modal-backdrop center" v-if="favTeamEditIdx !== null" @click.self="cancelFavTeamEdit">
+        <div class="modal-dialog">
+          <div class="modal-dialog-title">
+            <strong>{{ t.favTeam }}</strong>
+            <span>{{ favTeamEditLeague ? leagueLabel(favTeamEditLeague) : '' }}</span>
+          </div>
+          <div class="league-fav-team-current" v-if="favTeamEditLeague && favTeamEditLeague.favTeam">
+            <img :src="badgeUrl(favTeamEditLeague.favTeamEscudo, favTeamEditLeague.favTeam)" alt="" @error="$event.target.src = initialsDataUri(favTeamEditLeague.favTeam)" />
+            <span>{{ favTeamEditLeague.favTeam }}</span>
+            <button type="button" class="field-clear-btn field-clear-btn--inline" @click="clearFavTeamEdit" :aria-label="t.clearField">
+              <svg width="12" height="12" viewBox="0 0 14 14" fill="none"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+          <div style="position:relative">
+            <input type="text" v-model="favTeamDraft" @focus="favTeamSuggestOpen = true" @input="favTeamSuggestOpen = true"
+              :placeholder="t.favTeamPlaceholder" autocomplete="off"
+              style="width:100%;height:44px;padding:0 13px;border-radius:12px;background:var(--bg-input);border:1px solid var(--border);color:var(--text);font:500 calc(15px * var(--font-scale)) var(--font-family)" />
+            <Transition name="pop"><div class="team-suggest-panel" v-if="favTeamSuggestOpen && favTeamSuggestions.length">
+              <div class="team-suggest-row" v-for="tm in favTeamSuggestions" :key="tm.name" @mousedown.prevent="selectFavTeamSuggestion(tm)">
+                <div class="team-suggest-badge">
+                  <img :src="badgeUrl(tm.escudo, tm.name)" alt="" @error="$event.target.src = initialsDataUri(tm.name)" />
+                </div>
+                <span>{{ tm.name }}</span>
+              </div>
+            </div></Transition>
+          </div>
+          <span class="field-hint">{{ t.favTeamHint }}</span>
+          <div class="btn-row" style="margin-top:0">
+            <button type="button" class="btn btn-secondary" style="flex:1" @click="cancelFavTeamEdit">{{ t.cancel }}</button>
+            <button type="button" class="btn btn-primary" style="flex:1" @click="saveFavTeamEdit">{{ t.save }}</button>
           </div>
         </div>
       </div>
@@ -890,6 +912,58 @@
       </div>
       </Transition>
 
+      <!-- ============== MODAL: equips d'un club (enlace "?club=" de admin) ============== -->
+      <Transition name="modal">
+      <div class="modal-backdrop center" v-if="clubTeamsModalOpen" @click.self="closeClubTeamsModal">
+        <div class="modal-dialog">
+          <div class="modal-dialog-title">
+            <strong>{{ clubInfo && clubInfo.info ? clubInfo.info.NOMBRE : t.clubTeamsTitle }}</strong>
+            <span>{{ t.clubTeamsSubtitle }}</span>
+          </div>
+          <div v-if="clubTeamsLoading" class="club-teams-skeleton-wrap">
+            <div class="club-teams-skeleton-row" v-for="n in 5" :key="n"></div>
+            <p class="club-teams-skeleton-caption">{{ t.clubTeamsLoading }}</p>
+          </div>
+          <p v-else-if="clubTeamsLoadFailed" style="font:400 calc(13px * var(--font-scale)) var(--font-family);color:var(--text2)">{{ t.clubTeamsLoadError }}</p>
+          <p v-else-if="!clubTeamsResolving && !clubVisibleTeams.length" style="font:400 calc(13px * var(--font-scale)) var(--font-family);color:var(--text2)">{{ t.clubTeamsEmpty }}</p>
+          <template v-else>
+            <!-- Barra de progreso arriba de la lista: la señal MÁS visible de
+                 que la resolución en vivo está avanzando de verdad (no solo
+                 el texto de abajo) — ver clubTeamsResolveProgress. -->
+            <div v-if="clubTeamsResolving" class="club-teams-progress-track">
+              <div class="club-teams-progress-fill" :style="{ width: (clubTeamsResolveProgress.total ? (clubTeamsResolveProgress.done / clubTeamsResolveProgress.total * 100) : 6) + '%' }"></div>
+            </div>
+            <!-- La lista aparece entera desde el primer instante (no espera a
+                 resolver nada): cada equipo "pendiente de comprobar" (aún sin
+                 entrada en clubTeamsResolution) se ve con un shimmer animado
+                 y sus tres puntos, y solo DESAPARECE si se confirma sin liga
+                 — nunca hace esperar al usuario detrás de una pantalla de
+                 carga. -->
+            <div class="club-teams-list">
+              <button type="button" class="club-team-row" v-for="team in clubVisibleTeams" :key="team.codequipo"
+                :class="{ added: clubTeamsAddedIds[team.codequipo] === 'added', problem: clubTeamsAddedIds[team.codequipo] === 'duplicate', pending: !(team.codequipo in clubTeamsResolution) }"
+                :disabled="clubTeamsAddedIds[team.codequipo] === 'added' || !(team.codequipo in clubTeamsResolution)"
+                @click="addTeamFromClub(team)">
+                <div class="club-team-info">
+                  <span class="name">{{ team.nombre_equipo }}{{ team.letra_equipo ? ' ' + team.letra_equipo : '' }}</span>
+                  <span class="cat">{{ team.categoria_nombre }}</span>
+                </div>
+                <span v-if="!(team.codequipo in clubTeamsResolution)" class="club-team-dots"><span></span><span></span><span></span></span>
+                <svg v-else-if="clubTeamsAddedIds[team.codequipo] === 'added'" width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M20 6 9 17l-5-5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span v-else-if="clubTeamsAddedIds[team.codequipo] === 'duplicate'" class="club-team-plus">✓</span>
+                <span v-else class="club-team-plus">+</span>
+              </button>
+            </div>
+            <p v-if="clubTeamsResolving" class="club-teams-inactive-note">{{ t.clubTeamsResolvingLabel }}<template v-if="clubTeamsResolveProgress.total"> ({{ clubTeamsResolveProgress.done }}/{{ clubTeamsResolveProgress.total }})</template></p>
+            <p v-else-if="clubInactiveCount" class="club-teams-inactive-note">{{ (clubInactiveCount === 1 ? t.clubTeamsInactiveNote : t.clubTeamsInactiveNotePlural).replace('{n}', clubInactiveCount) }}</p>
+          </template>
+          <div class="btn-row" style="margin-top:0">
+            <button type="button" class="btn btn-secondary" style="flex:1" @click="closeClubTeamsModal">{{ t.close }}</button>
+          </div>
+        </div>
+      </div>
+      </Transition>
+
       <!-- ============== MODAL: alias de liga (justo tras añadirla) ============== -->
       <Transition name="modal">
       <div class="modal-backdrop center" v-if="aliasModalOpen" @click.self="closeAliasModal(false)">
@@ -915,9 +989,30 @@
         <div class="modal-dialog">
           <div class="modal-dialog-title">
             <strong>{{ t.addLeague }}</strong>
-            <span>{{ lang === 'cat' ? 'Temporada, disciplina i competició' : 'Temporada, disciplina y competición' }}</span>
+            <span>{{ addLeagueTab === 'club' ? t.clubSearchHint : (lang === 'cat' ? 'Temporada, disciplina i competició' : 'Temporada, disciplina y competición') }}</span>
           </div>
 
+          <div class="add-league-tabs">
+            <button type="button" class="add-league-tab" :class="{ active: addLeagueTab === 'league' }" @click="setAddLeagueTab('league')">{{ t.addLeagueByLeague }}</button>
+            <button type="button" class="add-league-tab" :class="{ active: addLeagueTab === 'club' }" @click="setAddLeagueTab('club')">{{ t.addLeagueByClub }}</button>
+          </div>
+
+          <template v-if="addLeagueTab === 'club'">
+            <div class="field-row" style="padding:0">
+              <input type="text" class="club-search-input" v-model="clubSearchQuery" @input="onClubSearchInput" :placeholder="t.clubSearchPlaceholder" autocomplete="off" />
+            </div>
+            <div v-if="clubSearchLoading" class="escudo-search-loading">{{ t.clubSearchLoading }}</div>
+            <p v-else-if="clubSearchError" style="font:400 calc(13px * var(--font-scale)) var(--font-family);color:var(--text2)">{{ t.clubSearchError }}</p>
+            <p v-else-if="clubSearchSearched && !clubSearchResults.length" style="font:400 calc(13px * var(--font-scale)) var(--font-family);color:var(--text2)">{{ t.clubSearchEmpty }}</p>
+            <div v-else-if="clubSearchResults.length" class="escudo-search-results">
+              <button type="button" class="escudo-search-result" v-for="c in clubSearchResults" :key="c.id" @click="selectClubFromSearch(c)">
+                <img :src="badgeUrl(c.escudoUrl, c.name)" :alt="c.name" />
+                <span>{{ c.name }}</span>
+              </button>
+            </div>
+          </template>
+
+          <template v-else>
           <div class="field-row" style="padding:0">
             <label>{{ t.season }}</label>
             <div class="theme-select-trigger" :class="{ open: addLeagueFieldOpen === 'season' }" @click="toggleAddLeagueField('season')">
@@ -981,10 +1076,11 @@
               <a href="#" @click.prevent="loadGrupos" style="color:var(--accent);font-weight:700">{{ lang === 'cat' ? 'Reintenta' : 'Reintentar' }}</a>
             </span>
           </div>
+          </template>
 
           <div class="btn-row">
             <button type="button" class="btn btn-secondary" style="flex:1" @click="closeAddLeagueModal">{{ t.cancel }}</button>
-            <button type="button" class="btn btn-primary" style="flex:1" @click="addFavorite" :disabled="favoritas.length >= 5 || !selGrupo">{{ t.addLeague }}</button>
+            <button type="button" class="btn btn-primary" style="flex:1" v-if="addLeagueTab === 'league'" @click="addFavorite" :disabled="favoritas.length >= maxFavoritas || !selGrupo">{{ t.addLeague }}</button>
           </div>
         </div>
       </div>
@@ -1019,8 +1115,8 @@
                 <span class="name">{{ modalData.match.NOMBRE_CASA }}</span>
               </div>
               <div class="acta-score-num">
-                <span class="num"><template v-if="isPlayed(modalData.match)">{{ modalData.match.GOLES_CASA }}<span style="opacity:.4"> · </span>{{ modalData.match.GOLES_FUERA }}</template><template v-else>{{ t.vs }}</template></span>
-                <span class="st">{{ isPlayed(modalData.match) ? t.final : t.scheduled }}</span>
+                <span class="num"><template v-if="hasScore(modalData.match)">{{ modalData.match.GOLES_CASA }}<span style="opacity:.4"> · </span>{{ modalData.match.GOLES_FUERA }}</template><template v-else>{{ t.vs }}</template></span>
+                <span class="st">{{ isPlayed(modalData.match) ? t.final : (hasScore(modalData.match) ? t.live : t.scheduled) }}</span>
               </div>
               <div class="acta-team">
                 <div class="badge">
@@ -1034,6 +1130,11 @@
               <span class="acta-chip">{{ formatDate(modalData.match.COMIENZO1) }}</span>
               <span class="acta-chip" v-if="modalData.match.CAMPO">{{ modalData.match.CAMPO }}</span>
             </div>
+
+            <button type="button" class="btn btn-primary acta-refresh-btn" v-if="!isPlayed(modalData.match)" :disabled="actaRefreshing" @click="refreshActa">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" :class="{ spinning: actaRefreshing }"><path d="M13.3 8.2A5.3 5.3 0 1 1 11.7 4.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M13.3 2.5v3.9H9.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              {{ actaRefreshing ? t.loading : t.forceReload }}
+            </button>
 
             <template v-if="modalData.acta">
               <template v-if="actaTimeline(modalData.acta).length">

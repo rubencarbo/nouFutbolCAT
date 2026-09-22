@@ -11,15 +11,23 @@ service cloud.firestore {
     match /leagues/{leagueKey} {
       allow read: if true;
       allow write: if request.auth != null;
-    }  
+      match /followers/{userId} {
+        allow read: if true;
+        allow write: if request.auth != null;
+      }
+    }
     match /messages/{messageId} {
       allow create: if request.auth != null;
       allow read, update, delete: if request.auth != null
         && request.auth.token.firebase.sign_in_provider == 'password';
-    }      
+    }
     match /shareLinks/{code} {
       allow read: if true;
       allow create: if request.auth != null;
-    }    
+    }
+    match /clubTeamsCache/{clubId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
   }
 }

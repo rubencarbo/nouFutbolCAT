@@ -17,33 +17,8 @@
  * esto no se pueda usar como proxy abierto hacia cualquier URL.
  */
 const { onRequest } = require("firebase-functions/v2/https");
-const { parse: parseHtml } = require("node-html-parser");
 
 const ALLOWED_ORIGIN = "https://www.fcf.cat";
-
-/**
- * La página fcf.cat/ca/clubs?search=... no tiene una API JSON aparte: los
- * resultados vienen ya renderizados dentro del HTML (Next.js SSR). Cada
- * resultado es un <a href="/ca/clubs/{id}"> que contiene un <span> con el
- * nombre y un <img> con el escudo. El enlace del menú de navegación
- * ("/ca/clubs", sin id detrás) no matchea porque exigimos la barra final.
- */
-function extractClubs(html) {
-  const root = parseHtml(html);
-  const cards = root.querySelectorAll('a[href^="/ca/clubs/"]');
-  return cards
-    .map((a) => {
-      const href = a.getAttribute("href") || "";
-      const idMatch = href.match(/\/ca\/clubs\/([^/?#]+)/);
-      const id = idMatch ? idMatch[1] : null;
-      const nameEl = a.querySelector("span");
-      const name = nameEl ? nameEl.text.trim() : "";
-      const imgEl = a.querySelector("img");
-      const escudoUrl = imgEl ? imgEl.getAttribute("src") : null;
-      return { id, name, escudoUrl };
-    })
-    .filter((c) => c.id && c.name);
-}
 
 exports.fcfProxy = onRequest({ region: "europe-west1", cors: true, maxInstances: 10 }, async (req, res) => {
   // "cors: true" ya añade Access-Control-Allow-Origin y gestiona el
@@ -77,30 +52,9 @@ exports.fcfProxy = onRequest({ region: "europe-west1", cors: true, maxInstances:
     return;
   }
 
-  const wantsClubsParse = req.query.parse === "clubs";
-
   try {
-    const upstream = await fetch(target, {
-      headers: { Accept: wantsClubsParse ? "text/html" : "application/json" },
-    });
+    const upstream = await fetch(target, { headers: { Accept: "application/json" } });
     const body = await upstream.text();
-
-    if (wantsClubsParse) {
-      if (!upstream.ok) {
-        res.status(upstream.status).json({ error: "fcf.cat devolvió " + upstream.status });
-        return;
-      }
-      let clubs;
-      try {
-        clubs = extractClubs(body);
-      } catch (e) {
-        res.status(502).json({ error: "No se pudo interpretar el HTML de fcf.cat", detail: String((e && e.message) || e) });
-        return;
-      }
-      res.set("Content-Type", "application/json");
-      res.status(200).json(clubs);
-      return;
-    }
 
     res.status(upstream.status);
     res.set("Content-Type", upstream.headers.get("content-type") || "application/json");
