@@ -527,6 +527,7 @@ a { color: var(--accent); text-decoration: none; }
   position: relative; display: flex; align-items: center; gap: 2px; padding: 16px 0;
   border-top: 1px solid var(--border);
   border-left: 20px solid transparent; padding-left: 6px;
+  overflow: hidden; /* recorta la textura configurable (::after, ver más abajo) a las esquinas redondeadas de la fila */
 }
 .standings-list > .standing-row:first-child { border-top: none; }
 .standings-list.style-gapped .standing-row {
@@ -572,6 +573,62 @@ a { color: var(--accent); text-decoration: none; }
   border-left-style: solid; border-left-width: 20px; border-left-color: var(--live);
   background: linear-gradient(90deg, color-mix(in srgb, var(--live) 24%, transparent), transparent 70%), repeating-linear-gradient(135deg, color-mix(in srgb, var(--text) 3%, transparent) 0 1px, transparent 1px 9px), color-mix(in srgb, var(--live) 16%, var(--bg-elevated));
 }
+
+/* Texturas configurables por zona desde el panel de admin
+   (config/standingsTexture — ver "Textures de la Classificació" en
+   admin.html y rowTexOverride() en app.js). Cuando el admin elige una
+   textura distinta de "por defecto" para una zona, esa fila recibe la
+   clase .tex-custom Y el atributo data-tex="stars|halftone|herringbone|
+   floodlight" (o data-tex="none" para dejarla lisa) puestos por JS, junto
+   con las variables --tex-opacity/--tex-size (o --tex-angle/--tex-gap
+   para el foco) que también pone JS a partir de lo configurado.
+   .tex-custom repite el MISMO lavado de color de cada zona pero SIN la
+   textura de fábrica (esa la pone ahora el ::after de abajo) — así nunca
+   se mezclan las dos texturas encima una de otra. */
+.standings-list .standing-row.tex-custom.rank-1 { background: linear-gradient(90deg, color-mix(in srgb, #D4AF37 16%, transparent), transparent 65%), var(--bg-elevated); }
+.standings-list .standing-row.tex-custom.rank-2 { background: linear-gradient(90deg, color-mix(in srgb, #ABB0B8 16%, transparent), transparent 65%), var(--bg-elevated); }
+.standings-list .standing-row.tex-custom.rank-3 { background: linear-gradient(90deg, color-mix(in srgb, #C1793F 16%, transparent), transparent 65%), var(--bg-elevated); }
+.standings-list .standing-row.tex-custom.zone-mid { background: color-mix(in srgb, var(--text) 3%, var(--bg-elevated)); }
+.standings-list .standing-row.tex-custom.zone-danger {
+  border-left-style: solid; border-left-width: 20px; border-left-color: var(--live);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--live) 24%, transparent), transparent 70%), color-mix(in srgb, var(--live) 16%, var(--bg-elevated));
+}
+.standings-list .standing-row > * { position: relative; z-index: 1; } /* por encima del ::after de la textura, que va a z-index 0 */
+.standings-list .standing-row.tex-custom::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+  opacity: var(--tex-opacity, .14);
+}
+/* Estrelles grans: 4 estrellas de 5 puntas a distinto tamaño/rotación. */
+.standing-row[data-tex="stars"]::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150' viewBox='0 0 150 150'%3E%3Cdefs%3E%3Cpath id='s' d='M0,-11 L3.2,-3.4 L10.5,-3.4 L4.7,1.3 L6.8,8.7 L0,4.4 L-6.8,8.7 L-4.7,1.3 L-10.5,-3.4 L-3.2,-3.4 Z' fill='%23F2F3F2'/%3E%3C/defs%3E%3Cuse href='%23s' transform='translate(26,32) scale(1.7) rotate(-12)'/%3E%3Cuse href='%23s' transform='translate(104,22) scale(1.15) rotate(18)'/%3E%3Cuse href='%23s' transform='translate(64,98) scale(2.2) rotate(6)'/%3E%3Cuse href='%23s' transform='translate(126,118) scale(0.9) rotate(-24)'/%3E%3C/svg%3E");
+  background-size: var(--tex-size, 150px) var(--tex-size, 150px);
+}
+/* Halftone gran: dos tramas de puntos a distinto tamaño (radio en %, así
+   escala solo con --tex-size sin tener que tocar el propio gradiente). */
+.standing-row[data-tex="halftone"]::after {
+  background-image:
+    radial-gradient(circle at 25% 30%, rgba(242,243,242,.95) 0 15%, transparent 15%),
+    radial-gradient(circle at 70% 70%, rgba(242,243,242,.6) 0 10%, transparent 10%);
+  background-size: var(--tex-size, 30px) var(--tex-size, 30px);
+}
+/* Espiga (herringbone): dos tramas diagonales cruzadas. El ciclo de cada
+   raya y el desplazamiento entre las dos tramas se calculan a partir de
+   --tex-size para que la proporción del trenzado no cambie al agrandarlo. */
+.standing-row[data-tex="herringbone"]::after {
+  background-image:
+    repeating-linear-gradient(45deg, rgba(242,243,242,.9) 0 2px, transparent 2px calc(var(--tex-size, 18px) * .72)),
+    repeating-linear-gradient(-45deg, rgba(242,243,242,.9) 0 2px, transparent 2px calc(var(--tex-size, 18px) * .72));
+  background-size: var(--tex-size, 18px) var(--tex-size, 18px);
+  background-position: 0 0, calc(var(--tex-size, 18px) / 2) calc(var(--tex-size, 18px) / 2);
+}
+/* Focus d'estadi: haces en abanico desde la esquina superior derecha.
+   Aquí "tamaño" es el grosor de cada haz en grados (--tex-angle); el hueco
+   entre haces (--tex-gap) lo calcula JS como 5x ese grosor, para mantener
+   siempre la misma proporción que el diseño original. */
+.standing-row[data-tex="floodlight"]::after {
+  background-image: repeating-conic-gradient(from 205deg at 100% -10%, rgba(242,243,242,.85) 0deg var(--tex-angle, 2.6deg), transparent var(--tex-angle, 2.6deg) var(--tex-gap, 13deg));
+}
+
 .standing-pos { width: 14px; font: 600 calc(12.5px * var(--font-scale)) var(--font-family); color: var(--muted); font-variant-numeric: tabular-nums; }
 .standing-row .standing-pos { margin-right: 8px; } /* separación extra respecto al escudo: el gap general de la fila se dejó muy justo a propósito para el resto de columnas */
 .standing-badge {
@@ -650,7 +707,11 @@ a { color: var(--accent); text-decoration: none; }
    con más gap del que hay dentro del propio par, para que se lean como
    parejas claras y no como dos filas sueltas. */
 .fav-form-pair { display: flex; flex-direction: column; align-items: center; gap: 3px; }
-.fav-form-pair-badge { width: 16px; height: 16px; border-radius: 50%; object-fit: cover; background: var(--bg-input); }
+/* Sin círculo ni recorte: el escudo del rival (siempre PNG con fondo
+   transparente — ver badgeUrl()/pngEscudoFor() en app.js) ya trae su propia
+   forma, así que object-fit:contain lo enseña entero en vez de recortarlo
+   dentro de un aro que no pintaba bien con escudos no-circulares. */
+.fav-form-pair-badge { width: 23px; height: 23px; border-radius: 0; object-fit: contain; background: none; }
 .form-chip {
   width: 22px; height: 22px; border-radius: 7px; display: flex; align-items: center; justify-content: center;
   font: 700 calc(9.5px * var(--font-scale)) var(--font-family); cursor: pointer;
@@ -660,15 +721,129 @@ a { color: var(--accent); text-decoration: none; }
 .form-chip.L { background: rgba(226,86,76,.16); color: var(--live); border: 1px solid rgba(226,86,76,.35); }
 .form-chip.\- { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--muted3); border: 1px solid var(--border); cursor: default; }
 
+/* ===================== 4 DISEÑOS DE LA CARD DEL FAVORITO ===================== */
+/* config/favCardStyle (editor del panel de admin) — "1"/"3"/"4"/"5", ver
+   favCardStyle en app.js. Los 4 reutilizan .fav-stats-grid/.fav-form-row/
+   .fav-form-pills/.fav-form-pair/.form-chip de arriba tal cual; solo cambia
+   la cabecera (escudo + nombre + posición + puntos). rank-N/zone-mid/
+   zone-danger (ya existentes en .fav-card) siguen dando el borde izquierdo
+   de color — cada estilo pone SU PROPIO fondo por encima.
+   --fav-crest-scale (puesto en línea desde app.js, config/favCardStyle.
+   crestScale — 1 por defecto) escala el tamaño del escudo de cada estilo
+   sin romper las proporciones: cada tamaño base de aquí ya es el "un poco
+   más grande" pedido, y el admin puede ajustar más desde el slider. */
+.fav-card { --fcs: var(--fav-crest-scale, 1); }
+
+/* ---- Estilo "1": escudo de fondo XXL ---- */
+.fav-card.style-1 { position: relative; overflow: hidden; }
+.fc1-wm {
+  position: absolute; right: -22px; top: -14px; width: 168px; height: 168px; z-index: 0;
+  opacity: .1; filter: grayscale(.4); transform: rotate(8deg); pointer-events: none; object-fit: contain;
+}
+.fc1-head { display: flex; align-items: center; gap: 12px; position: relative; z-index: 1; cursor: pointer; }
+.fc1-head .pos { font: 800 calc(14px * var(--font-scale)) var(--font-family); color: var(--accent); flex-shrink: 0; }
+.fc1-crest { position: relative; width: calc(52px * var(--fcs)); height: calc(52px * var(--fcs)); flex-shrink: 0; }
+.fc1-crest::before { content: ""; position: absolute; inset: -30%; border-radius: 50%; background: radial-gradient(circle, var(--tc, var(--accent)) 0%, transparent 70%); opacity: .4; filter: blur(3px); z-index: 0; }
+.fc1-crest img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 6px rgba(0,0,0,.3)); }
+.fc1-name-col { flex: 1; min-width: 0; }
+.fc1-name-col strong { display: block; font: 700 calc(14.5px * var(--font-scale)) var(--font-family); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fc1-name-col span { font: 500 calc(9.5px * var(--font-scale)) var(--font-family); color: var(--accent); letter-spacing: .7px; text-transform: uppercase; }
+.fc1-pts { font: 800 calc(24px * var(--font-scale)) var(--font-family); color: var(--text); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.fav-card.style-1 .fav-stats-grid, .fav-card.style-1 .fav-form-row { position: relative; z-index: 1; }
+
+/* ---- Estilo "3": panel dividido (más estrecho que la primera versión) ---- */
+.fav-card.style-3 { padding: 0; overflow: hidden; display: flex; align-items: stretch; }
+.fc3-panel {
+  width: calc(30px + 46px * var(--fcs)); flex-shrink: 0; display: flex; align-items: center; justify-content: center; position: relative;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--tc, var(--accent)) 55%, var(--bg-elevated)), color-mix(in srgb, var(--tc, var(--accent)) 22%, var(--bg-elevated)));
+}
+.fc3-panel .pos-badge {
+  position: absolute; top: 8px; left: 8px; width: 21px; height: 21px; border-radius: 50%;
+  background: rgba(0,0,0,.3); color: #fff; display: flex; align-items: center; justify-content: center;
+  font: 700 calc(9.5px * var(--font-scale)) var(--font-family);
+}
+.fc3-panel img { width: calc(46px * var(--fcs)); height: calc(46px * var(--fcs)); object-fit: contain; filter: drop-shadow(0 4px 8px rgba(0,0,0,.4)); cursor: pointer; }
+.fc3-content { flex: 1; min-width: 0; padding: 13px 13px 12px; display: flex; flex-direction: column; gap: 11px; }
+.fc3-name-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; cursor: pointer; }
+.fc3-name-row strong { font: 700 calc(13.5px * var(--font-scale)) var(--font-family); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fc3-name-row .pts { font: 800 calc(20px * var(--font-scale)) var(--font-family); color: var(--text); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.fc3-tag { font: 500 calc(9px * var(--font-scale)) var(--font-family); color: var(--muted2); letter-spacing: .6px; text-transform: uppercase; margin-top: -7px; }
+
+/* ---- Estilo "4": escudo desbordado con medalla ---- */
+/* OJO: .fc4-crest-float es position:absolute — necesita que .fav-card.
+   style-4 sea position:relative para posicionarse respecto a ELLA (si no,
+   se posiciona respecto al ancestro posicionado más cercano que encuentre,
+   que puede estar en cualquier otro sitio de la página — el escudo "no se
+   veía" precisamente por esto, no porque faltara la imagen). */
+/* --fc4-lift (cuánto sobresale el escudo por encima de la propia card) y
+   --fc4-left (su posición horizontal) son ajustables desde l'admin (config/
+   favCardStyle.floatLift / floatLeft) — puestos en línea desde app.js. Antes
+   --fc4-lift salía siempre de la escala del escudo (--fcs) y no había forma
+   de subirlo/bajarlo sin cambiar también su tamaño; ahora son dos mandos
+   independientes. */
+.fav-card.style-4 { position: relative; margin-top: var(--fc4-lift, 28px); }
+/* La regla ".standings-list.style-gapped .fav-card { margin: 0; }" de más
+   arriba (estilo "gapped", el de fábrica) tiene más especificidad que
+   ".fav-card.style-4" y le pisaba el margin-top de encima — sin ese hueco
+   reservado, .fc4-crest-float (position:absolute, desplazado hacia arriba)
+   quedaba tapando la card anterior de la lista en vez de solo "asomar" por
+   encima de la propia card. Esta regla, con más clases que las dos
+   anteriores, gana siempre y punto. */
+.standings-list.style-gapped .fav-card.style-4 { margin-top: var(--fc4-lift, 28px); }
+.fc4-crest-float { position: absolute; top: calc(0px - var(--fc4-lift, 28px)); left: var(--fc4-left, 14px); width: calc(56px * var(--fcs)); height: calc(56px * var(--fcs)); z-index: 2; }
+.fc4-crest-float img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 5px 10px rgba(0,0,0,.45)); cursor: pointer; }
+.fc4-crest-float .medal {
+  position: absolute; bottom: -3px; right: -3px; width: 21px; height: 21px; border-radius: 50%;
+  background: var(--accent); color: var(--on-accent); border: 2px solid var(--bg-elevated);
+  display: flex; align-items: center; justify-content: center; font: 800 calc(9px * var(--font-scale)) var(--font-family);
+}
+.fc4-head { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-left: calc(var(--fc4-left, 14px) + 56px * var(--fcs) + 14px); min-height: 28px; cursor: pointer; }
+.fc4-name-block { flex: 1; min-width: 0; }
+.fc4-name-block strong { display: block; font: 700 calc(14px * var(--font-scale)) var(--font-family); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fc4-name-block span { font: 500 calc(9px * var(--font-scale)) var(--font-family); color: var(--accent); letter-spacing: .6px; text-transform: uppercase; }
+.fc4-pts { font: 800 calc(22px * var(--font-scale)) var(--font-family); color: var(--text); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+/* ---- Estilo "5": fondo desenfocado del escudo ---- */
+.fav-card.style-5 { position: relative; overflow: hidden; }
+.fc5-blur { position: absolute; inset: -30%; z-index: 0; filter: blur(34px) saturate(1.5); opacity: .5; pointer-events: none; }
+.fc5-blur img { width: 100%; height: 100%; object-fit: cover; }
+.fc5-scrim { position: absolute; inset: 0; z-index: 0; background: linear-gradient(180deg, color-mix(in srgb, var(--bg-elevated) 15%, transparent), var(--bg-elevated) 85%); pointer-events: none; }
+.fav-card.style-5 > *:not(.fc5-blur):not(.fc5-scrim) { position: relative; z-index: 1; }
+.fc5-head { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.fc5-crest { width: calc(58px * var(--fcs)); height: calc(58px * var(--fcs)); flex-shrink: 0; }
+.fc5-crest img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 8px rgba(0,0,0,.4)); }
+.fc5-name-col { flex: 1; min-width: 0; }
+.fc5-name-col strong { display: block; font: 700 calc(14.5px * var(--font-scale)) var(--font-family); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fc5-name-col span { font: 500 calc(9.5px * var(--font-scale)) var(--font-family); color: rgba(255,255,255,.85); letter-spacing: .6px; text-transform: uppercase; }
+.fc5-pts { font: 800 calc(24px * var(--font-scale)) var(--font-family); color: var(--text); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.fav-card.style-5 .fav-stat { background: rgba(0,0,0,.28); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+
 /* ===================== RESULTADOS (2c) ===================== */
 .jornada-stepper {
+  position: relative; overflow: hidden;
   margin-top: 14px; height: 58px; border-radius: 999px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, var(--bg-input)), var(--bg-input));
   border: 1px solid var(--border);
   display: flex; align-items: center; padding: 5px;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 1px 2px rgba(0,0,0,.08);
 }
+/* "Pols d'accent": un resplandor difuminado del color de acento respira
+   (crece/mengua de intensidad) mientras se desplaza muy despacio de un
+   lado a otro de la píldora — ambienta el stepper de jornada sin ningún
+   patrón repetido, capa aparte detrás de botones/número (ver z-index). */
+.jornada-stepper-tex {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none; border-radius: inherit; overflow: hidden;
+  background-image: radial-gradient(ellipse 120px 60px at 30% 50%, color-mix(in srgb, var(--accent) 55%, transparent) 0%, transparent 70%);
+  background-size: 220% 100%;
+  filter: blur(2px);
+  animation: jornadaStepperBreathe 6s ease-in-out infinite;
+}
+@keyframes jornadaStepperBreathe {
+  0%, 100% { background-position: 0% 50%; opacity: .35; }
+  50% { background-position: 140% 50%; opacity: .6; }
+}
 .jornada-stepper button {
+  position: relative; z-index: 1;
   width: 46px; height: 46px; border-radius: 50%; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center; cursor: pointer;
   color: var(--muted2); background: transparent; border: 0;
@@ -677,7 +852,7 @@ a { color: var(--accent); text-decoration: none; }
 .jornada-stepper button:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--accent); }
 .jornada-stepper button:not(:disabled):active { transform: scale(.88); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 .jornada-stepper button:disabled { opacity: .3; cursor: default; }
-.jornada-stepper-label { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.jornada-stepper-label { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; }
 .jornada-stepper-label .eyebrow-lab { font: 700 calc(9px * var(--font-scale)) var(--font-family); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
 .jornada-stepper-label strong { font: 800 calc(20px * var(--font-scale)) var(--font-family); color: var(--text); letter-spacing: -.3px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 
@@ -693,18 +868,27 @@ a { color: var(--accent); text-decoration: none; }
 .fav-hero-top .venue { font: 500 calc(10.5px * var(--font-scale)) var(--font-family); color: var(--muted3); }
 .fav-hero-body { display: flex; align-items: center; cursor: pointer; }
 .fav-hero-side { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 9px; min-width: 0; }
-.fav-hero-badge {
-  width: 44px; height: 44px; border-radius: 50%; overflow: hidden;
-  background: color-mix(in srgb, var(--accent) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
-  display: flex; align-items: center; justify-content: center; font: 700 calc(11px * var(--font-scale)) var(--font-family); color: var(--accent);
+/* Misma "aura de color" que .match-team-badge (ver comentario ahí), pero
+   bastante más grande — esta es la tarjeta más destacada de Resultats. */
+.fav-hero-badge { width: 72px; height: 72px; position: relative; }
+.fav-hero-badge::before {
+  content: ""; position: absolute; inset: -28%; border-radius: 50%; z-index: 0;
+  background: radial-gradient(circle, var(--tc, var(--accent)) 0%, transparent 70%); opacity: .45; filter: blur(4px);
 }
-.fav-hero-side.opp .fav-hero-badge { background: color-mix(in srgb, var(--text) 6%, transparent); border-color: var(--border-strong); color: var(--text3); }
-.fav-hero-badge img { width: 100%; height: 100%; object-fit: contain; }
+.fav-hero-badge img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 8px rgba(0,0,0,.3)); }
 .fav-hero-side span.name { font: 600 calc(12.5px * var(--font-scale)) var(--font-family); color: var(--text); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .fav-hero-score { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0 6px; }
 .fav-hero-score .num { font: 800 calc(34px * var(--font-scale)) var(--font-family); color: var(--text); letter-spacing: -1px; font-variant-numeric: tabular-nums; }
 .fav-hero-score .st { font: 600 calc(9.5px * var(--font-scale)) var(--font-family); color: var(--muted2); letter-spacing: .7px; }
 .fav-hero-score .date { font: 500 calc(9px * var(--font-scale)) var(--font-family); color: var(--muted3); text-transform: capitalize; text-align: center; }
+/* Tu equipo favorito descansa esta jornada — misma tarjeta que .fav-hero
+   pero apagada, sin marcador ni "vs" contra un "Descans" que no es un
+   equipo real (ver isByeMatch()/byeTeam() en app.js). */
+.fav-hero.bye { background: color-mix(in srgb, var(--bg) 55%, var(--bg-elevated)); border-style: dashed; border-color: var(--border-strong); }
+.fav-hero-bye-body { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 8px 6px 4px; text-align: center; }
+.fav-hero-bye-body .bye-icon { width: 48px; height: 48px; }
+.fav-hero-bye-body .bye-icon svg { width: 24px; height: 24px; }
+.fav-hero-bye-body .msg { font: 500 calc(13px * var(--font-scale)) var(--font-family); color: var(--muted); max-width: 30ch; line-height: 1.5; }
 
 .results-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 2px 10px; }
 .results-head span:first-child { font: 700 calc(11px * var(--font-scale)) var(--font-family); color: var(--muted); letter-spacing: 1px; text-transform: uppercase; }
@@ -723,18 +907,52 @@ a { color: var(--accent); text-decoration: none; }
 .match-divider { width: 1px; align-self: stretch; background: var(--border); flex-shrink: 0; }
 .match-teams { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 9px; }
 .match-team-line { display: flex; align-items: center; gap: 9px; }
+/* Escudo "aura de color": ahora que llega siempre en PNG con fondo
+   transparente (ver badgeUrl()/pngEscudoFor en app.js), ya no hace falta el
+   círculo sólido que disimulaba el recorte del JPG — el propio escudo
+   flota, más grande, con un resplandor de color detrás sacado del propio
+   equipo (teamBadgeColor(name), vía --tc puesto desde la plantilla; mismo
+   color determinista que ya usa initialsDataUri para el caso sin escudo
+   real, así que ambos casos quedan coherentes entre sí). */
 .match-team-badge {
-  width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0; overflow: hidden; cursor: pointer;
-  background: color-mix(in srgb, var(--text) 6%, transparent); border: 1px solid var(--border-strong);
-  display: flex; align-items: center; justify-content: center; font: 700 calc(7.5px * var(--font-scale)) var(--font-family); color: var(--text3);
+  width: 30px; height: 30px; flex-shrink: 0; cursor: pointer; position: relative;
 }
-.match-team-badge img { width: 100%; height: 100%; object-fit: contain; }
+.match-team-badge::before {
+  content: ""; position: absolute; inset: -35%; border-radius: 50%; z-index: 0;
+  background: radial-gradient(circle, var(--tc, var(--accent)) 0%, transparent 70%); opacity: .4; filter: blur(3px);
+}
+.match-team-badge img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; }
 .match-team-name { flex: 1; min-width: 0; font: 500 calc(13.5px * var(--font-scale)) var(--font-family); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .match-team-score { font: 700 calc(15px * var(--font-scale)) var(--font-family); color: var(--text); font-variant-numeric: tabular-nums; }
 .match-venue {
   margin-top: 10px; align-self: flex-start; display: inline-flex; align-items: center; gap: 5px;
   padding: 5px 10px; border-radius: 999px; background: color-mix(in srgb, var(--text) 5%, transparent); border: 1px solid var(--border);
   font: 500 calc(10.5px * var(--font-scale)) var(--font-family); color: var(--muted2); cursor: pointer;
+}
+
+/* Equipo que descansa esta jornada (número impar de equipos en el grup) —
+   ver isByeMatch()/byeTeam() en app.js. Se usa tanto en Resultats
+   (.match-row.bye) como en Calendari (.cal-match.bye): mismo tamaño de
+   tarjeta que un partido real (para que la lista no "salte"), pero fondo
+   más apagado, borde discontinuo y un icono de playa en vez de la hora —
+   nada que sugiera "modo noche" como una luna. */
+.match-row.bye, .cal-match.bye {
+  background: color-mix(in srgb, var(--bg) 55%, var(--bg-elevated));
+  border-style: dashed; opacity: .88; cursor: default;
+}
+.cal-match.bye .cal-match-body { cursor: default; }
+.bye-icon {
+  width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--muted2);
+}
+.bye-icon svg { width: 17px; height: 17px; }
+.bye-content { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; }
+.bye-content .match-team-badge, .bye-content .badge { filter: grayscale(.3); opacity: .85; }
+.bye-content .name { flex: 1; min-width: 0; font: 500 calc(13.5px * var(--font-scale)) var(--font-family); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bye-tag {
+  flex-shrink: 0; font: 600 calc(10.5px * var(--font-scale)) var(--font-family); color: var(--muted2);
+  background: color-mix(in srgb, var(--text) 5%, transparent); padding: 4px 10px; border-radius: 999px; white-space: nowrap;
 }
 
 /* ===================== CALENDARIO (2d) ===================== */
@@ -772,13 +990,14 @@ a { color: var(--accent); text-decoration: none; }
 .cal-match-time .comp { font: 600 calc(8.5px * var(--font-scale)) var(--font-family); color: var(--muted2); letter-spacing: .5px; text-align: center; }
 .cal-match-teams { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .cal-match-team { display: flex; align-items: center; gap: 9px; cursor: pointer; }
-.cal-match-team .badge {
-  width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0; overflow: hidden;
-  background: color-mix(in srgb, var(--text) 6%, transparent); border: 1px solid var(--border-strong);
-  display: flex; align-items: center; justify-content: center; font: 700 calc(7.5px * var(--font-scale)) var(--font-family); color: var(--text3);
+/* Misma "aura de color" que .match-team-badge (ver comentario ahí). */
+.cal-match-team .badge { width: 30px; height: 30px; flex-shrink: 0; position: relative; }
+.cal-match-team .badge::before {
+  content: ""; position: absolute; inset: -35%; border-radius: 50%; z-index: 0;
+  background: radial-gradient(circle, var(--tc, var(--accent)) 0%, transparent 70%); opacity: .4; filter: blur(3px);
 }
-.cal-match-team .badge img { width: 100%; height: 100%; object-fit: contain; }
-.cal-match-team.self .badge { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
+.cal-match-team .badge img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; }
+.cal-match-team.self .badge::before { opacity: .6; }
 .cal-match-team span.name { font: 500 calc(13.5px * var(--font-scale)) var(--font-family); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cal-match-team.self span.name { font-weight: 700; }
 .cal-match-venue {
@@ -787,6 +1006,11 @@ a { color: var(--accent); text-decoration: none; }
   display: flex; align-items: center; justify-content: center; color: var(--muted);
 }
 .cal-match.fav .cal-match-venue { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--accent); }
+/* Si el equipo que descansa es además el favorito, gana el apagado de
+   .bye (3 clases > 2): sigue siendo "no hay partido", no un partido
+   destacado — la cinta de "partit del teu equip" ya avisa de a quién
+   afecta, sin necesidad del lavado de color de acento. */
+.cal-match.bye.fav { background: color-mix(in srgb, var(--bg) 55%, var(--bg-elevated)); border-color: var(--border-strong); box-shadow: none; }
 
 /* ===================== GOLEADORES (2e) ===================== */
 .scorers-empty { padding: 64px 24px; text-align: center; color: var(--muted2); font: 400 calc(13px * var(--font-scale)) var(--font-family); line-height: 1.6; }
@@ -897,6 +1121,20 @@ a { color: var(--accent); text-decoration: none; }
   font: 500 calc(11.5px * var(--font-scale)) var(--font-family); color: var(--muted2); line-height: 1.4;
   padding: 10px 0 4px;
 }
+/* Botó "Demana més lligues": mateix llenguatge visual que .settings-action-
+   btn (píndola sòlida d'accent + explicació a fora), però compacte perquè
+   viu dins de l'acordió de lligues en comptes d'una fila pròpia sencera. */
+.leagues-request-row { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 4px 0 12px; }
+.leagues-request-btn {
+  display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0;
+  padding: 8px 15px; border-radius: 999px; border: none; cursor: pointer;
+  background: var(--accent); color: var(--on-accent);
+  font: 700 calc(12px * var(--font-scale)) var(--font-family);
+  transition: transform .12s ease, background .15s ease;
+}
+.leagues-request-btn:active { transform: scale(.96); background: var(--accent-hover); }
+.leagues-request-btn:disabled { opacity: .55; cursor: default; }
+.leagues-request-hint { font: 400 calc(11px * var(--font-scale)) var(--font-family); color: var(--muted2); line-height: 1.4; }
 .league-row {
   display: flex; align-items: center; gap: 11px; padding: 11px 8px; margin: 0 -8px; border-top: 1px solid var(--border); cursor: pointer;
   border-radius: 12px; transition: background .15s ease;
@@ -1150,6 +1388,13 @@ a { color: var(--accent); text-decoration: none; }
 
 /* ===================== EMPTY / LOADING ===================== */
 .empty-state { padding: 48px 20px; text-align: center; color: var(--muted2); font: 400 calc(13px * var(--font-scale)) var(--font-family); }
+/* Variante con icono + título + botón de "Actualizar datos FCF" — para
+   cuando la app intentó cargar datos y no los tiene (fallo de la FCF o
+   liga sin datos todavía), no para "no hay partidos en esta jornada" (eso
+   es normal, no un fallo, y sigue usando el .empty-state plano de arriba). */
+.empty-state--reload { display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--muted3); }
+.empty-state-title { margin: 4px 0 0; font: 700 calc(14.5px * var(--font-scale)) var(--font-family); color: var(--text2); }
+.empty-state-sub { margin: 0 0 14px; max-width: 34ch; font: 400 calc(12.5px * var(--font-scale)) var(--font-family); color: var(--muted2); line-height: 1.5; }
 .loading-box { padding: 48px 20px; text-align: center; color: var(--muted2); font: 400 calc(13px * var(--font-scale)) var(--font-family); }
 .spinner {
   width: 30px; height: 30px; margin: 0 auto 12px; border-radius: 50%;
@@ -1427,6 +1672,71 @@ a { color: var(--accent); text-decoration: none; }
 }
 .alert-modal { width: 100%; max-width: 320px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: var(--r-modal); padding: 22px; text-align: center; box-shadow: var(--shadow-lg); }
 .alert-modal p { margin-bottom: 16px; font: 400 calc(13.5px * var(--font-scale)) var(--font-family); color: var(--text); line-height: 1.5; }
+/* Entrada "en crescendo" propia de .alert-modal, distinta según el tono
+   (success/warning/error) — pisa a propósito la transición genérica de
+   .modal-enter-active > * (misma propiedad, transform/opacity: una
+   animation por keyframes siempre gana a una transition sobre la misma
+   propiedad, así que esta entra en vez de la genérica, sin conflicto). */
+@keyframes alertPopSuccess { 0% { transform: scale(.5) rotate(-4deg); opacity: 0; } 55% { transform: scale(1.06) rotate(2deg); opacity: 1; } 100% { transform: scale(1) rotate(0); opacity: 1; } }
+@keyframes alertPopWarning { 0% { transform: scale(.85); opacity: 0; } 65% { transform: scale(1.02); opacity: 1; } 78% { transform: translateX(-4px); } 90% { transform: translateX(3px); } 100% { transform: scale(1) translateX(0); opacity: 1; } }
+@keyframes alertPopError { 0% { transform: scale(.85); opacity: 0; } 55% { transform: scale(1.02); opacity: 1; } 66% { transform: translateX(-7px); } 76% { transform: translateX(6px); } 86% { transform: translateX(-4px); } 94% { transform: translateX(2px); } 100% { transform: scale(1) translateX(0); opacity: 1; } }
+.alert-modal--success { animation: alertPopSuccess .5s cubic-bezier(.3,1.4,.5,1); }
+.alert-modal--warning { animation: alertPopWarning .5s ease-out; }
+.alert-modal--error { animation: alertPopError .55s ease-out; }
+
+.alert-icon-zone { position: relative; height: 58px; margin: 0 auto 14px; display: flex; align-items: center; justify-content: center; }
+.alert-badge {
+  width: 54px; height: 54px; border-radius: 50%; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  transition: opacity .3s ease, transform .3s ease;
+}
+.alert-badge svg { width: 28px; height: 28px; }
+.alert-modal--success .alert-badge { background: color-mix(in srgb, var(--win) 16%, transparent); color: var(--win); }
+.alert-modal--warning .alert-badge { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.alert-modal--error .alert-badge { background: color-mix(in srgb, var(--live) 16%, transparent); color: var(--live); }
+/* Solo el aviso de éxito esconde el badge (relevo hacia el botón, ver
+   .revealed más abajo) — warning/error lo dejan siempre visible junto al
+   botón, que a su vez está disponible desde el primer instante en esos dos
+   (obligar a esperar para poder cerrar un aviso negativo sería un fastidio,
+   no una gracia). */
+.alert-modal--success .alert-badge.hidden { opacity: 0; transform: scale(.6); }
+
+/* Check dibujándose en dos trazos (círculo, luego palomita) — solo éxito. */
+.alert-check-circle { stroke-dasharray: 145; stroke-dashoffset: 145; animation: alertDrawCircle .4s ease forwards .35s; }
+.alert-check-path { stroke-dasharray: 36; stroke-dashoffset: 36; animation: alertDrawCheck .3s ease forwards .72s; }
+@keyframes alertDrawCircle { to { stroke-dashoffset: 0; } }
+@keyframes alertDrawCheck { to { stroke-dashoffset: 0; } }
+
+/* Confeti del aviso de éxito y del logro desbloqueado: 6 piezas de color
+   repartidas en círculo (ver confettiStyle() en app.js, que calcula
+   --cx/--cy/--cd por pieza) que estallan hacia fuera y se desvanecen. */
+.confetti-piece {
+  position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; border-radius: 2px;
+  opacity: 0; transform: translate(-50%, -50%);
+  animation: confettiBurst .6s ease-out forwards; animation-delay: var(--cd, 0s);
+}
+@keyframes confettiBurst {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(0); }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--cx)), calc(-50% + var(--cy))) scale(.4) rotate(180deg); }
+}
+
+.alert-modal .btn-row .btn { transition: opacity .32s ease, transform .32s ease; }
+.alert-modal--success .btn-row .btn { opacity: 0; transform: scale(.7); }
+.alert-modal--success.revealed .btn-row .btn { opacity: 1; transform: scale(1); }
+
+/* Modal de logro desbloqueado — mismo lenguaje que .alert-modal--success
+   (badge que se desvanece + confeti), pero con DOS botones (aplicar ahora /
+   más tarde) porque aquí sí hay una acción útil que ofrecer. */
+.reward-modal { width: 100%; max-width: 320px; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: var(--r-modal); padding: 22px; text-align: center; box-shadow: var(--shadow-lg); animation: alertPopSuccess .5s cubic-bezier(.3,1.4,.5,1); }
+.reward-modal .reward-icon {
+  width: 54px; height: 54px; border-radius: 50%; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 26px; line-height: 1; background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.reward-modal p { margin: 0 0 18px; font: 400 calc(13.5px * var(--font-scale)) var(--font-family); color: var(--text); line-height: 1.5; }
+.reward-modal .reward-title { margin: 0 0 4px; font: 700 calc(15.5px * var(--font-scale)) var(--font-family); color: var(--text); }
+.reward-btn-row { display: flex; flex-direction: column; gap: 8px; opacity: 0; transform: scale(.7); transition: opacity .32s ease, transform .32s ease; }
+.reward-modal.revealed .reward-btn-row { opacity: 1; transform: scale(1); }
 
 /* ===================== TRANSICIONES ===================== */
 .fade-enter-active, .fade-leave-active { transition: opacity .2s ease, transform .2s ease; }

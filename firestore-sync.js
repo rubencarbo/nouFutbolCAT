@@ -506,6 +506,48 @@
     }).catch(function () { return null; });
   }
 
+  /** Texturas por zona de la tabla de Classificació (config/standingsTexture
+   *  — {podium: {texture, opacity, size}, mid: {...}, danger: {...}}),
+   *  editadas desde el mismo bloque del panel de admin que standingsLayout.
+   *  Igual que fetchStandingsLayoutConfig, lectura pública sin sesión. */
+  function fetchStandingsTextureConfig() {
+    if (!FIRESTORE_ENABLED) return Promise.resolve(null);
+    return initDbOnly().then(function (db) {
+      return import("https://www.gstatic.com/firebasejs/" + FIREBASE_SDK_VERSION + "/firebase-firestore.js")
+        .then(function (dbMod) { return dbMod.getDoc(dbMod.doc(db, "config", "standingsTexture")); });
+    }).then(function (snap) {
+      return snap && snap.exists() ? snap.data() : null;
+    }).catch(function () { return null; });
+  }
+
+  /** Diseño de la card del equipo favorito en Classificació (config/
+   *  favCardStyle — {style: "1"|"3"|"4"|"5"}), editado desde el mismo bloque
+   *  del panel de admin. Igual que fetchStandingsTextureConfig, lectura
+   *  pública sin sesión. */
+  function fetchFavCardStyleConfig() {
+    if (!FIRESTORE_ENABLED) return Promise.resolve(null);
+    return initDbOnly().then(function (db) {
+      return import("https://www.gstatic.com/firebasejs/" + FIREBASE_SDK_VERSION + "/firebase-firestore.js")
+        .then(function (dbMod) { return dbMod.getDoc(dbMod.doc(db, "config", "favCardStyle")); });
+    }).then(function (snap) {
+      return snap && snap.exists() ? snap.data() : null;
+    }).catch(function () { return null; });
+  }
+
+  /** Posicions/mides/colors lliures de cada element de la targeta del
+   *  favorit (editor de l'admin), un objecte per estil ("1"/"3"/"4"/"5")
+   *  amb un sub-objecte per element ("crest"/"name"/"stat_pj"/...) — mateix
+   *  patró que fetchFavCardStyleConfig. */
+  function fetchFavCardLayoutConfig() {
+    if (!FIRESTORE_ENABLED) return Promise.resolve(null);
+    return initDbOnly().then(function (db) {
+      return import("https://www.gstatic.com/firebasejs/" + FIREBASE_SDK_VERSION + "/firebase-firestore.js")
+        .then(function (dbMod) { return dbMod.getDoc(dbMod.doc(db, "config", "favCardLayout")); });
+    }).then(function (snap) {
+      return snap && snap.exists() ? snap.data() : null;
+    }).catch(function () { return null; });
+  }
+
   /** Escudos correctos encontrados a mano (panel de admin) o confirmados por
    *  un usuario para su propio equipo favorito cuando la FCF no tiene escudo
    *  para ese equipo (config/escudoOverrides, una clave por nombre de equipo
@@ -739,6 +781,9 @@
     fetchMilestonesConfig: fetchMilestonesConfig,
     fetchThemeOverrides: fetchThemeOverrides,
     fetchStandingsLayoutConfig: fetchStandingsLayoutConfig,
+    fetchStandingsTextureConfig: fetchStandingsTextureConfig,
+    fetchFavCardStyleConfig: fetchFavCardStyleConfig,
+    fetchFavCardLayoutConfig: fetchFavCardLayoutConfig,
     fetchEscudoOverrides: fetchEscudoOverrides,
     saveEscudoOverride: saveEscudoOverride,
     registerFollowedLeague: registerFollowedLeague,

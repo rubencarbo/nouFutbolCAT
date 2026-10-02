@@ -202,6 +202,40 @@
   .te-editable { cursor: pointer; outline: 2px dashed transparent; outline-offset: -2px; transition: outline-color .12s ease; border-radius: 4px; }
   .te-editable:hover { outline-color: color-mix(in srgb, var(--accent) 70%, white); }
 
+  /* ---- Textures de la Classificació (config/standingsTexture) ---- */
+  .tex-zone-editor { display: flex; flex-direction: column; gap: 16px; }
+  .tex-zone-row { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; background: var(--bg-elevated); border: 1px solid var(--border); }
+  .tex-zone-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .tex-zone-label { font: 600 13px Inter, sans-serif; color: var(--text); }
+  .tex-select {
+    appearance: none; height: 38px; padding: 0 30px 0 12px; border-radius: 9px;
+    background-color: var(--bg-input); border: 1px solid var(--border); font: 600 12px Inter, sans-serif; color: var(--text);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none'%3E%3Cpath d='M3.5 5.5 7 9l3.5-3.5' stroke='%238b9491' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 10px center; cursor: pointer;
+  }
+  .tex-select:focus { border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+  .tex-preview-label { margin: 4px 0 10px; font: 700 11px Inter, sans-serif; letter-spacing: .4px; text-transform: uppercase; color: var(--muted2); }
+  .tex-preview-list { padding: 0; }
+
+  /* ---- Disseny de la targeta del favorit (config/favCardStyle) ---- */
+  .favcard-option-list { display: flex; flex-direction: column; gap: 8px; }
+  .favcard-option {
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px;
+    background: var(--bg-elevated); border: 1px solid var(--border); cursor: pointer;
+    transition: border-color .15s ease, background .15s ease;
+  }
+  .favcard-option.active { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 8%, var(--bg-elevated)); }
+  .favcard-option .num {
+    width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font: 700 11px Inter, sans-serif; background: var(--bg-input); color: var(--muted2);
+  }
+  .favcard-option.active .num { background: var(--accent); color: var(--on-accent); }
+  .favcard-option .info { flex: 1; min-width: 0; }
+  .favcard-option .info strong { display: block; font: 600 13px Inter, sans-serif; color: var(--text); }
+  .favcard-option .info span { font: 400 11.5px Inter, sans-serif; color: var(--muted2); line-height: 1.4; }
+  .favcard-option .check { flex-shrink: 0; color: var(--accent); opacity: 0; }
+  .favcard-option.active .check { opacity: 1; }
+
   .te-color-modal { max-width: 340px; }
   .te-swatch-preview {
     width: 100%; height: 60px; border-radius: 14px; border: 1px solid var(--border); overflow: hidden; margin: 2px 0 16px;
@@ -368,6 +402,200 @@
               <input type="range" class="opacity-slider" min="0" max="20" :value="standingsGap" @input="onStandingsGapInput($event.target.value)" @change="commitStandingsGap" />
             </div>
           </div>
+
+          <div style="height:20px"></div>
+          <p style="margin:0 0 12px;font:700 13px Inter, sans-serif;color:var(--text)">Textures de la Classificació</p>
+          <p style="margin:-6px 0 14px;font:400 12.5px Inter, sans-serif;color:var(--muted2);max-width:60ch;line-height:1.5">Per cada zona de la taula pots triar una textura de fons diferent a la de fàbrica, la seva opacitat i la mida del dibuix (estrelles, punts, ratlles…). S'aplica igual a tothom, com la resta d'aquest editor.</p>
+          <div v-if="!standingsTextureLoading" class="tex-zone-editor">
+            <div class="tex-zone-row" v-for="zone in TEX_ZONES" :key="zone.id">
+              <div class="tex-zone-head">
+                <span class="tex-zone-label">{{ zone.label }}</span>
+                <select class="tex-select" :value="standingsTexture[zone.id].texture" @change="setZoneTexture(zone.id, $event.target.value)">
+                  <option v-for="opt in STANDINGS_TEXTURE_OPTIONS" :key="opt.id" :value="opt.id">{{ opt.label }}</option>
+                </select>
+              </div>
+              <template v-if="standingsTexture[zone.id].texture !== 'default'">
+                <div class="opacity-row" style="padding:0">
+                  <div class="txt"><span>Opacitat</span><span>{{ Math.round(standingsTexture[zone.id].opacity * 100) }}%</span></div>
+                  <input type="range" class="opacity-slider" min="0" max="0.5" step="0.01" :value="standingsTexture[zone.id].opacity" @input="onZoneOpacityInput(zone.id, $event.target.value)" @change="commitZoneOpacity" />
+                </div>
+                <div class="opacity-row" style="padding:0" v-if="standingsTexture[zone.id].texture !== 'none'">
+                  <div class="txt"><span>{{ zoneSizeLabel(zone.id) }}</span><span>{{ standingsTexture[zone.id].size }}{{ zoneSizeUnit(zone.id) }}</span></div>
+                  <input type="range" class="opacity-slider" :min="zoneSizeRange(zone.id)[0]" :max="zoneSizeRange(zone.id)[1]" :step="zoneSizeStep(zone.id)" :value="standingsTexture[zone.id].size" @input="onZoneSizeInput(zone.id, $event.target.value)" @change="commitZoneSize" />
+                </div>
+              </template>
+            </div>
+
+            <p class="tex-preview-label">Vista prèvia</p>
+            <div class="standings-list style-gapped tex-preview-list">
+              <div class="standing-row rank-1" :class="previewTexAttrs('podium').cls" :data-tex="previewTexAttrs('podium').tex" :style="previewTexAttrs('podium').style">
+                <div class="standing-zone"></div>
+                <span class="standing-pos">1</span>
+                <div class="standing-badge"><span>⚽</span></div>
+                <span class="standing-name">C.F. Ribes</span>
+                <span class="standing-pj">14</span>
+                <span class="standing-dg">+22</span>
+                <span class="standing-pts">34</span>
+              </div>
+              <div class="standing-row rank-2" :class="previewTexAttrs('podium').cls" :data-tex="previewTexAttrs('podium').tex" :style="previewTexAttrs('podium').style">
+                <div class="standing-zone"></div>
+                <span class="standing-pos">2</span>
+                <div class="standing-badge"><span>⚽</span></div>
+                <span class="standing-name">U.E. Vilanova</span>
+                <span class="standing-pj">14</span>
+                <span class="standing-dg">+15</span>
+                <span class="standing-pts">30</span>
+              </div>
+              <div class="standing-row zone-mid" :class="previewTexAttrs('mid').cls" :data-tex="previewTexAttrs('mid').tex" :style="previewTexAttrs('mid').style">
+                <div class="standing-zone"></div>
+                <span class="standing-pos">4</span>
+                <div class="standing-badge"><span>⚽</span></div>
+                <span class="standing-name">C.E. Sitges</span>
+                <span class="standing-pj">14</span>
+                <span class="standing-dg">+4</span>
+                <span class="standing-pts">24</span>
+              </div>
+              <div class="standing-row zone-danger" :class="previewTexAttrs('danger').cls" :data-tex="previewTexAttrs('danger').tex" :style="previewTexAttrs('danger').style">
+                <div class="standing-zone"></div>
+                <span class="standing-pos">8</span>
+                <div class="standing-badge"><span>⚽</span></div>
+                <span class="standing-name">C.F. Gavà</span>
+                <span class="standing-pj">14</span>
+                <span class="standing-dg">-11</span>
+                <span class="standing-pts">9</span>
+              </div>
+            </div>
+          </div>
+          <div v-else class="stat-empty">Carregant…</div>
+
+          <div style="height:20px"></div>
+          <p style="margin:0 0 12px;font:700 13px Inter, sans-serif;color:var(--text)">Disseny de la Targeta del Favorit</p>
+          <p style="margin:-6px 0 14px;font:400 12.5px Inter, sans-serif;color:var(--muted2);max-width:60ch;line-height:1.5">La targeta que ressalta l'equip favorit a la Classificació, amb l'escut en gran. Tria un dels 4 dissenys — s'aplica igual a tothom.</p>
+          <div v-if="!favCardStyleLoading" style="display:flex;flex-direction:column;gap:16px">
+            <div class="favcard-option-list">
+              <div class="favcard-option" v-for="opt in FAV_CARD_STYLE_OPTIONS" :key="opt.id" :class="{ active: favCardStyle === opt.id }" @click="setFavCardStyle(opt.id)">
+                <span class="num">{{ opt.id }}</span>
+                <div class="info"><strong>{{ opt.label }}</strong><span>{{ opt.desc }}</span></div>
+                <svg v-if="favCardStyle === opt.id" class="check" width="16" height="16" viewBox="0 0 14 14" fill="none"><path d="M2.8 7.4 5.6 10l5.6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+            </div>
+
+            <div class="opacity-row" style="padding:0">
+              <div class="txt"><span>Mida de l'escut</span><span>{{ Math.round(favCardCrestScale * 100) }}%</span></div>
+              <input type="range" class="opacity-slider" min="0.8" max="1.6" step="0.05" :value="favCardCrestScale" @input="onCrestScaleInput($event.target.value)" @change="commitCrestScale" />
+            </div>
+            <div class="opacity-row" style="padding:0" :class="{ disabled: favCardStyle !== '4' }" :style="{ opacity: favCardStyle === '4' ? 1 : .45, pointerEvents: favCardStyle === '4' ? 'auto' : 'none' }">
+              <div class="txt"><span>Posició vertical de l'escut (estil 4)</span><span>{{ favCardFloatLift }}px</span></div>
+              <input type="range" class="opacity-slider" min="8" max="70" step="1" :value="favCardFloatLift" @input="onFloatLiftInput($event.target.value)" @change="commitFloatLift" />
+            </div>
+            <div class="opacity-row" style="padding:0" :class="{ disabled: favCardStyle !== '4' }" :style="{ opacity: favCardStyle === '4' ? 1 : .45, pointerEvents: favCardStyle === '4' ? 'auto' : 'none' }">
+              <div class="txt"><span>Posició horitzontal de l'escut (estil 4)</span><span>{{ favCardFloatLeft }}px</span></div>
+              <input type="range" class="opacity-slider" min="0" max="60" step="1" :value="favCardFloatLeft" @input="onFloatLeftInput($event.target.value)" @change="commitFloatLeft" />
+            </div>
+
+            <p class="tex-preview-label">Vista prèvia</p>
+            <div class="standings-list style-gapped">
+              <div v-if="favCardStyle === '1'" class="fav-card style-1 rank-1" :style="{ '--fav-crest-scale': favCardCrestScale }">
+                <img class="fc1-wm" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 52'%3E%3Cpath d='M22 2 L40 8 V23 C40 37 22 50 22 50 C22 50 4 37 4 23 V8 Z' fill='%233B6FA0'/%3E%3C/svg%3E" alt="" />
+                <div class="fc1-head">
+                  <span class="pos">4t</span>
+                  <div class="fc1-crest" style="--tc:#3B6FA0">
+                    <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 52'%3E%3Cpath d='M22 2 L40 8 V23 C40 37 22 50 22 50 C22 50 4 37 4 23 V8 Z' fill='%233B6FA0'/%3E%3Ctext x='22' y='31' text-anchor='middle' font-family='Inter,sans-serif' font-weight='700' font-size='17' fill='white'%3EFC%3C/text%3E%3C/svg%3E" alt="" />
+                  </div>
+                  <div class="fc1-name-col"><strong>F.C. Cubelles</strong><span>El teu equip</span></div>
+                  <span class="fc1-pts">21</span>
+                </div>
+                <div class="fav-stats-grid">
+                  <div class="fav-stat"><span class="v">14</span><span class="l">PJ</span></div>
+                  <div class="fav-stat"><span class="v">6</span><span class="l">PG</span></div>
+                  <div class="fav-stat"><span class="v">3</span><span class="l">PE</span></div>
+                  <div class="fav-stat"><span class="v">5</span><span class="l">PP</span></div>
+                  <div class="fav-stat"><span class="v">19</span><span class="l">GF</span></div>
+                  <div class="fav-stat"><span class="v">17</span><span class="l">GC</span></div>
+                </div>
+                <div class="fav-form-row">
+                  <div class="fav-form-label"><span>Últims 5</span></div>
+                  <div class="fav-form-pills">
+                    <span class="form-chip W">G</span><span class="form-chip D">E</span><span class="form-chip L">P</span><span class="form-chip W">G</span><span class="form-chip W">G</span>
+                  </div>
+                </div>
+              </div>
+              <div v-else-if="favCardStyle === '3'" class="fav-card style-3 rank-1" :style="{ '--fav-crest-scale': favCardCrestScale }">
+                <div class="fc3-panel" style="--tc:#3B6FA0">
+                  <span class="pos-badge">4t</span>
+                  <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 52'%3E%3Cpath d='M22 2 L40 8 V23 C40 37 22 50 22 50 C22 50 4 37 4 23 V8 Z' fill='%233B6FA0'/%3E%3Ctext x='22' y='31' text-anchor='middle' font-family='Inter,sans-serif' font-weight='700' font-size='17' fill='white'%3EFC%3C/text%3E%3C/svg%3E" alt="" />
+                </div>
+                <div class="fc3-content">
+                  <div class="fc3-name-row"><strong>F.C. Cubelles</strong><span class="pts">21</span></div>
+                  <span class="fc3-tag">El teu equip</span>
+                  <div class="fav-stats-grid">
+                    <div class="fav-stat"><span class="v">14</span><span class="l">PJ</span></div>
+                    <div class="fav-stat"><span class="v">6</span><span class="l">PG</span></div>
+                    <div class="fav-stat"><span class="v">3</span><span class="l">PE</span></div>
+                    <div class="fav-stat"><span class="v">5</span><span class="l">PP</span></div>
+                    <div class="fav-stat"><span class="v">19</span><span class="l">GF</span></div>
+                    <div class="fav-stat"><span class="v">17</span><span class="l">GC</span></div>
+                  </div>
+                  <div class="fav-form-row">
+                    <div class="fav-form-label"><span>Últims 5</span></div>
+                    <div class="fav-form-pills">
+                      <span class="form-chip W">G</span><span class="form-chip D">E</span><span class="form-chip L">P</span><span class="form-chip W">G</span><span class="form-chip W">G</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div v-else-if="favCardStyle === '4'" class="fav-card style-4 rank-1" :style="{ '--fav-crest-scale': favCardCrestScale, '--fc4-lift': favCardFloatLift + 'px', '--fc4-left': favCardFloatLeft + 'px' }">
+                <div class="fc4-crest-float">
+                  <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 52'%3E%3Cpath d='M22 2 L40 8 V23 C40 37 22 50 22 50 C22 50 4 37 4 23 V8 Z' fill='%233B6FA0'/%3E%3Ctext x='22' y='31' text-anchor='middle' font-family='Inter,sans-serif' font-weight='700' font-size='17' fill='white'%3EFC%3C/text%3E%3C/svg%3E" alt="" />
+                  <span class="medal">4t</span>
+                </div>
+                <div class="fc4-head">
+                  <div class="fc4-name-block"><strong>F.C. Cubelles</strong><span>El teu equip</span></div>
+                  <span class="fc4-pts">21</span>
+                </div>
+                <div class="fav-stats-grid">
+                  <div class="fav-stat"><span class="v">14</span><span class="l">PJ</span></div>
+                  <div class="fav-stat"><span class="v">6</span><span class="l">PG</span></div>
+                  <div class="fav-stat"><span class="v">3</span><span class="l">PE</span></div>
+                  <div class="fav-stat"><span class="v">5</span><span class="l">PP</span></div>
+                  <div class="fav-stat"><span class="v">19</span><span class="l">GF</span></div>
+                  <div class="fav-stat"><span class="v">17</span><span class="l">GC</span></div>
+                </div>
+                <div class="fav-form-row">
+                  <div class="fav-form-label"><span>Últims 5</span></div>
+                  <div class="fav-form-pills">
+                    <span class="form-chip W">G</span><span class="form-chip D">E</span><span class="form-chip L">P</span><span class="form-chip W">G</span><span class="form-chip W">G</span>
+                  </div>
+                </div>
+              </div>
+              <div v-else class="fav-card style-5 rank-1" :style="{ '--fav-crest-scale': favCardCrestScale }">
+                <div class="fc5-blur"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 52'%3E%3Cpath d='M22 2 L40 8 V23 C40 37 22 50 22 50 C22 50 4 37 4 23 V8 Z' fill='%233B6FA0'/%3E%3C/svg%3E" alt="" /></div>
+                <div class="fc5-scrim"></div>
+                <div class="fc5-head">
+                  <div class="fc5-crest">
+                    <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 52'%3E%3Cpath d='M22 2 L40 8 V23 C40 37 22 50 22 50 C22 50 4 37 4 23 V8 Z' fill='%233B6FA0'/%3E%3Ctext x='22' y='31' text-anchor='middle' font-family='Inter,sans-serif' font-weight='700' font-size='17' fill='white'%3EFC%3C/text%3E%3C/svg%3E" alt="" />
+                  </div>
+                  <div class="fc5-name-col"><strong>F.C. Cubelles</strong><span>El teu equip · 4t</span></div>
+                  <span class="fc5-pts">21</span>
+                </div>
+                <div class="fav-stats-grid">
+                  <div class="fav-stat"><span class="v">14</span><span class="l">PJ</span></div>
+                  <div class="fav-stat"><span class="v">6</span><span class="l">PG</span></div>
+                  <div class="fav-stat"><span class="v">3</span><span class="l">PE</span></div>
+                  <div class="fav-stat"><span class="v">5</span><span class="l">PP</span></div>
+                  <div class="fav-stat"><span class="v">19</span><span class="l">GF</span></div>
+                  <div class="fav-stat"><span class="v">17</span><span class="l">GC</span></div>
+                </div>
+                <div class="fav-form-row">
+                  <div class="fav-form-label"><span>Últims 5</span></div>
+                  <div class="fav-form-pills">
+                    <span class="form-chip W">G</span><span class="form-chip D">E</span><span class="form-chip L">P</span><span class="form-chip W">G</span><span class="form-chip W">G</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div v-else class="stat-empty">Carregant…</div>
         </div>
       </div>
 
@@ -779,11 +1007,11 @@
                     <span class="te-editable" data-token="--muted4" @click.stop="openTokenEditor('--muted4')">Toca per veure l'acta</span>
                   </div>
                   <div class="fav-form-pills">
-                    <span class="form-chip W te-editable" data-token="--accent" @click.stop="openTokenEditor('--accent')">V</span>
+                    <span class="form-chip W te-editable" data-token="--accent" @click.stop="openTokenEditor('--accent')">G</span>
                     <span class="form-chip D te-editable" data-token="--warn" @click.stop="openTokenEditor('--warn')">E</span>
-                    <span class="form-chip L te-editable" data-token="--live" @click.stop="openTokenEditor('--live')">D</span>
-                    <span class="form-chip W te-editable" data-token="--accent" @click.stop="openTokenEditor('--accent')">V</span>
-                    <span class="form-chip W te-editable" data-token="--accent" @click.stop="openTokenEditor('--accent')">V</span>
+                    <span class="form-chip L te-editable" data-token="--live" @click.stop="openTokenEditor('--live')">P</span>
+                    <span class="form-chip W te-editable" data-token="--accent" @click.stop="openTokenEditor('--accent')">G</span>
+                    <span class="form-chip W te-editable" data-token="--accent" @click.stop="openTokenEditor('--accent')">G</span>
                   </div>
                 </div>
               </div>
@@ -953,6 +1181,22 @@
             },
             saveStandingsLayout: function (data) {
               return dbMod.setDoc(dbMod.doc(db, "config", "standingsLayout"), data, { merge: true });
+            },
+            getStandingsTexture: function () {
+              return dbMod.getDoc(dbMod.doc(db, "config", "standingsTexture")).then(function (snap) {
+                return snap.exists() ? snap.data() : null;
+              });
+            },
+            saveStandingsTexture: function (data) {
+              return dbMod.setDoc(dbMod.doc(db, "config", "standingsTexture"), data, { merge: true });
+            },
+            getFavCardStyle: function () {
+              return dbMod.getDoc(dbMod.doc(db, "config", "favCardStyle")).then(function (snap) {
+                return snap.exists() ? snap.data() : null;
+              });
+            },
+            saveFavCardStyle: function (data) {
+              return dbMod.setDoc(dbMod.doc(db, "config", "favCardStyle"), data, { merge: true });
             },
             getEscudoOverrides: function () {
               return dbMod.getDoc(dbMod.doc(db, "config", "escudoOverrides")).then(function (snap) {
@@ -2048,6 +2292,168 @@
           }
           function onStandingsGapInput(v) { standingsGap.value = Math.max(0, Math.min(20, Number(v) || 0)); }
           function commitStandingsGap() { saveStandingsLayout(); }
+
+          // ---- Textures de la Classificació (config/standingsTexture):
+          // por zona (podi/zona mitjana/zona de perill) se puede sustituir
+          // la textura de fábrica por una de las nuevas, con su opacidad y
+          // la mida del dibujo. Mismo patrón que standingsLayout de arriba
+          // (mismo doc no, doc aparte, pero se carga/guarda igual). ----
+          var STANDINGS_TEXTURE_OPTIONS = [
+            { id: "default", label: "Per defecte" },
+            { id: "none", label: "Cap (fons llis)" },
+            { id: "stars", label: "Estrelles grans" },
+            { id: "halftone", label: "Halftone gran" },
+            { id: "herringbone", label: "Espiga" },
+            { id: "floodlight", label: "Focus d'estadi" }
+          ];
+          var TEXTURE_DEFAULT_SIZE = { stars: 150, halftone: 30, herringbone: 18, floodlight: 2.6 };
+          var TEXTURE_SIZE_RANGE = { stars: [60, 260], halftone: [14, 70], herringbone: [8, 40], floodlight: [1, 8] };
+          var TEX_ZONES = [
+            { id: "podium", label: "Podi (1r, 2n, 3r)" },
+            { id: "mid", label: "Zona mitjana" },
+            { id: "danger", label: "Zona de perill (últimes 3)" }
+          ];
+          function defaultZoneTexture() { return { texture: "default", opacity: .14, size: null }; }
+          var standingsTexture = Vue.reactive({ podium: defaultZoneTexture(), mid: defaultZoneTexture(), danger: defaultZoneTexture() });
+          var standingsTextureLoading = Vue.ref(true);
+          function loadStandingsTexture() {
+            standingsTextureLoading.value = true;
+            whenAdminDbReady(function (db) {
+              if (!db) { standingsTextureLoading.value = false; return; }
+              db.getStandingsTexture()
+                .then(function (data) {
+                  TEX_ZONES.forEach(function (zone) {
+                    var z = data && data[zone.id];
+                    if (!z || typeof z !== "object") return;
+                    if (STANDINGS_TEXTURE_OPTIONS.some(function (o) { return o.id === z.texture; })) standingsTexture[zone.id].texture = z.texture;
+                    if (typeof z.opacity === "number") standingsTexture[zone.id].opacity = z.opacity;
+                    if (typeof z.size === "number") standingsTexture[zone.id].size = z.size;
+                  });
+                })
+                .catch(function () {})
+                .then(function () { standingsTextureLoading.value = false; });
+            });
+          }
+          loadStandingsTexture();
+          function saveStandingsTexture() {
+            whenAdminDbReady(function (db) {
+              if (!db) return;
+              db.saveStandingsTexture({ podium: standingsTexture.podium, mid: standingsTexture.mid, danger: standingsTexture.danger }).then(function () {
+                toast("Textures de la classificació desades");
+              }).catch(function (e) { console.error("[Textures] No s'ha pogut desar:", e); });
+            });
+          }
+          function setZoneTexture(zoneId, texId) {
+            var zone = standingsTexture[zoneId];
+            zone.texture = texId;
+            // Al activar una textura por primera vez, se arranca con su
+            // tamaño de fábrica en vez de dejar "size" a null — si no, el
+            // slider de tamaño nacería sin valor y el CSS caería siempre al
+            // valor por defecto del propio estilos.css hasta que el admin
+            // tocara el slider a mano.
+            if (texId !== "default" && texId !== "none" && !zone.size) zone.size = TEXTURE_DEFAULT_SIZE[texId];
+            saveStandingsTexture();
+          }
+          function onZoneOpacityInput(zoneId, v) { standingsTexture[zoneId].opacity = Math.max(0, Math.min(.5, Number(v) || 0)); }
+          function commitZoneOpacity() { saveStandingsTexture(); }
+          function onZoneSizeInput(zoneId, v) {
+            var zone = standingsTexture[zoneId];
+            var range = TEXTURE_SIZE_RANGE[zone.texture] || [1, 300];
+            zone.size = Math.max(range[0], Math.min(range[1], Number(v) || TEXTURE_DEFAULT_SIZE[zone.texture]));
+          }
+          function commitZoneSize() { saveStandingsTexture(); }
+          function zoneSizeRange(zoneId) { return TEXTURE_SIZE_RANGE[standingsTexture[zoneId].texture] || [1, 300]; }
+          function zoneSizeStep(zoneId) { return standingsTexture[zoneId].texture === "floodlight" ? 0.2 : 2; }
+          function zoneSizeLabel(zoneId) { return standingsTexture[zoneId].texture === "floodlight" ? "Gruix del feix" : "Mida del dibuix"; }
+          function zoneSizeUnit(zoneId) { return standingsTexture[zoneId].texture === "floodlight" ? "°" : "px"; }
+          /** Igual que rowTexOverride() en app.js (duplicado a propósito: no
+           *  hay módulos compartidos entre admin.html y app.js) — a partir
+           *  de la config de una zona, las variables CSS listas para :style
+           *  de la fila de la vista prèvia. */
+          function previewTexAttrs(zoneId) {
+            var cfg = standingsTexture[zoneId];
+            if (!cfg || cfg.texture === "default") return { cls: "", tex: null, style: null };
+            var style = { "--tex-opacity": cfg.opacity };
+            if (cfg.texture !== "none") {
+              var size = cfg.size || TEXTURE_DEFAULT_SIZE[cfg.texture];
+              if (cfg.texture === "floodlight") {
+                style["--tex-angle"] = size + "deg";
+                style["--tex-gap"] = (size * 5) + "deg";
+              } else {
+                style["--tex-size"] = size + "px";
+              }
+            }
+            return { cls: "tex-custom", tex: cfg.texture, style: style };
+          }
+
+          // ---- Diseny de la targeta del favorit (config/favCardStyle):
+          // 4 diseños con el escudo en grande — mismo patrón que
+          // standingsTexture/standingsLayout de arriba. ----
+          var FAV_CARD_STYLE_OPTIONS = [
+            { id: "1", label: "Escut de fons XXL", desc: "L'escut, gegant i molt tènue, decora la cantonada de la targeta." },
+            { id: "3", label: "Panell dividit", desc: "Un panell de color sòlid amb l'escut flotant a dins, i les dades a la dreta." },
+            { id: "4", label: "Cinta de campió", desc: "L'escut es surt del marc superior de la targeta, com una insígnia flotant." },
+            { id: "5", label: "Fons desenfocat de l'escut", desc: "L'escut, ampliat i molt desenfocat, tenyeix tot el fons de la targeta." }
+          ];
+          var favCardStyle = Vue.ref("1");
+          var favCardCrestScale = Vue.ref(1);
+          var favCardFloatLift = Vue.ref(28);
+          var favCardFloatLeft = Vue.ref(14);
+          var favCardStyleLoading = Vue.ref(true);
+          function loadFavCardStyle() {
+            favCardStyleLoading.value = true;
+            whenAdminDbReady(function (db) {
+              if (!db) { favCardStyleLoading.value = false; return; }
+              db.getFavCardStyle()
+                .then(function (data) {
+                  if (!data) return;
+                  if (FAV_CARD_STYLE_OPTIONS.some(function (o) { return o.id === data.style; })) favCardStyle.value = data.style;
+                  if (typeof data.crestScale === "number") favCardCrestScale.value = data.crestScale;
+                  if (typeof data.floatLift === "number") favCardFloatLift.value = data.floatLift;
+                  if (typeof data.floatLeft === "number") favCardFloatLeft.value = data.floatLeft;
+                })
+                .catch(function () {})
+                .then(function () { favCardStyleLoading.value = false; });
+            });
+          }
+          loadFavCardStyle();
+          function setFavCardStyle(id) {
+            favCardStyle.value = id;
+            whenAdminDbReady(function (db) {
+              if (!db) return;
+              db.saveFavCardStyle({ style: id }).then(function () {
+                toast("Disseny de la targeta del favorit desat");
+              }).catch(function (e) { console.error("[FavCardStyle] No s'ha pogut desar:", e); });
+            });
+          }
+          function onCrestScaleInput(v) { favCardCrestScale.value = Math.max(.8, Math.min(1.6, Number(v) || 1)); }
+          function commitCrestScale() {
+            whenAdminDbReady(function (db) {
+              if (!db) return;
+              db.saveFavCardStyle({ crestScale: favCardCrestScale.value }).then(function () {
+                toast("Mida de l'escut desada");
+              }).catch(function (e) { console.error("[FavCardStyle] No s'ha pogut desar la mida:", e); });
+            });
+          }
+          function onFloatLiftInput(v) { favCardFloatLift.value = Math.max(8, Math.min(70, Number(v) || 28)); }
+          function commitFloatLift() {
+            whenAdminDbReady(function (db) {
+              if (!db) return;
+              db.saveFavCardStyle({ floatLift: favCardFloatLift.value }).then(function () {
+                toast("Posició vertical de l'escut desada");
+              }).catch(function (e) { console.error("[FavCardStyle] No s'ha pogut desar la posició vertical:", e); });
+            });
+          }
+          function onFloatLeftInput(v) { favCardFloatLeft.value = Math.max(0, Math.min(60, Number(v) || 14)); }
+          function commitFloatLeft() {
+            whenAdminDbReady(function (db) {
+              if (!db) return;
+              db.saveFavCardStyle({ floatLeft: favCardFloatLeft.value }).then(function () {
+                toast("Posició horitzontal de l'escut desada");
+              }).catch(function (e) { console.error("[FavCardStyle] No s'ha pogut desar la posició horitzontal:", e); });
+            });
+          }
+
           function closeThemeEditor() {
             themeEditorOpen.value = false;
             THEME_TOKENS.forEach(function (t) { document.documentElement.style.removeProperty(t); });
@@ -2200,6 +2606,17 @@
             openThemeEditor: openThemeEditor, closeThemeEditor: closeThemeEditor,
             standingsStyle: standingsStyle, standingsGap: standingsGap, standingsLayoutLoading: standingsLayoutLoading,
             setStandingsStyle: setStandingsStyle, onStandingsGapInput: onStandingsGapInput, commitStandingsGap: commitStandingsGap,
+            STANDINGS_TEXTURE_OPTIONS: STANDINGS_TEXTURE_OPTIONS, TEX_ZONES: TEX_ZONES,
+            standingsTexture: standingsTexture, standingsTextureLoading: standingsTextureLoading,
+            setZoneTexture: setZoneTexture, onZoneOpacityInput: onZoneOpacityInput, commitZoneOpacity: commitZoneOpacity,
+            onZoneSizeInput: onZoneSizeInput, commitZoneSize: commitZoneSize,
+            zoneSizeRange: zoneSizeRange, zoneSizeStep: zoneSizeStep, zoneSizeLabel: zoneSizeLabel, zoneSizeUnit: zoneSizeUnit,
+            previewTexAttrs: previewTexAttrs,
+            FAV_CARD_STYLE_OPTIONS: FAV_CARD_STYLE_OPTIONS, favCardStyle: favCardStyle, favCardStyleLoading: favCardStyleLoading,
+            setFavCardStyle: setFavCardStyle,
+            favCardCrestScale: favCardCrestScale, onCrestScaleInput: onCrestScaleInput, commitCrestScale: commitCrestScale,
+            favCardFloatLift: favCardFloatLift, onFloatLiftInput: onFloatLiftInput, commitFloatLift: commitFloatLift,
+            favCardFloatLeft: favCardFloatLeft, onFloatLeftInput: onFloatLeftInput, commitFloatLeft: commitFloatLeft,
             setTeTheme: setTeTheme, setTeMode: setTeMode,
             tokenEditorOpen: tokenEditorOpen, editingToken: editingToken,
             editingHex6: editingHex6, editingOpacity: editingOpacity,
