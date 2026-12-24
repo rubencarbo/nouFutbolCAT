@@ -8,7 +8,7 @@
   // nuevo para esa función y compruébalo en la consola del navegador
   // (recarga forzada, Ctrl/Cmd+Shift+R) para confirmar que el deploy es
   // el que se acaba de subir y no una versión en caché.
-  console.info("[nouFutbolCAT] app.js build: league-limit-coordinator-v1");
+  console.info("[nouFutbolCAT] app.js build: chain-compact-legible-v1");
   if (typeof Vue === "undefined") {
     document.body.innerHTML = "<p style='padding:2rem;font-family:sans-serif'>Error: Vue no cargado.</p>";
     return;
@@ -26,6 +26,9 @@
   var COORDINATOR_KEY = "newfutbolcat_coordinator"; // "1" si este dispositivo entró alguna vez por un enlace de club del admin (entrenador/coordinador) — límite de ligas fijo en COORDINATOR_FAVORITAS_LIMIT, no el de visitas normal
   var COORDINATOR_FAVORITAS_LIMIT = 25;
   var INSTALL_BANNER_MIN_VISITS = 3; // no se ofrece en la primera visita — mejor conversión si ya hay interés real
+  var PROFILE_PROMPT_KEY = "newfutbolcat_profile_prompt"; // {lastOfferedVisit: nº de visita en que se ofreció rellenar nombre/email por última vez}
+  var PROFILE_PROMPT_MIN_VISITS = 8; // visitas mínimas de "uso regular" antes de ofrecer rellenar el perfil
+  var PROFILE_PROMPT_COOLDOWN_VISITS = 10; // visitas que deben pasar tras cerrarlo sin rellenar antes de volver a ofrecerlo
   var ESCUDO_DISMISS_KEY = "newfutbolcat_escudo_dismiss"; // {equipoNormalizado: nº de visita en que se cerró "Ara no"}
   var ESCUDO_REPROMPT_VISITS = 5; // visitas que deben pasar tras un "Ara no" antes de volver a ofrecer el buscador
   var ESCUDO_WATCH_KEY = "newfutbolcat_escudo_watch"; // {leagueKey: true} — ligas con favorito sin escudo, pendientes de que el admin lo arregle
@@ -137,8 +140,8 @@
 
   /** Sistema de fidelización: catálogo de "logros" que se desbloquean por
    *  racha de SEMANAS consecutivas con visita o por visitas totales. Cada
-   *  recompensa reutiliza una opción de personalización que YA existe (tema,
-   *  tagStyle, fabStyle) — no hay assets nuevos que mantener.
+   *  recompensa reutiliza una opción de personalización que YA existe (tema
+   *  o fabStyle) — no hay assets nuevos que mantener.
    *  ¿Por qué semanas y no días? El fútbol se juega sobre todo en fin de
    *  semana (aunque algunas categorías de 7/Sala también entre semana), así
    *  que pedir una visita CADA día para no romper la racha no encaja con
@@ -153,14 +156,28 @@
    *  saturar a alguien que todavía está conociendo la app.
    *  El admin puede desactivar un logro del catálogo desde config/milestones
    *  en Firestore (ver admin.html), pero la lista de logros en sí vive aquí,
-   *  igual que THEMES/FONT_FAMILIES. */
+   *  igual que THEMES/FONT_FAMILIES.
+   *
+   *  Repensado para que cada opción de personalización que existe tenga
+   *  SIEMPRE un logro que la desbloquee — antes "Índigo"/"Terracota"
+   *  (THEMES) y "Vidre esmerilat" (FAB_STYLE_LABEL.glass) no tenían ningún
+   *  logro asociado y eran inalcanzables para cualquier usuario; y el logro
+   *  de visits_10 premiaba "símbolos", que ya es el valor por defecto de
+   *  fábrica (tagStyle = ref("symbols")), así que no premiaba nada de
+   *  verdad. El identificador de liga (lletres/números/símbols) ha dejado
+   *  de ser un logro — es un simple selector lliure a Ajustos (ver
+   *  setTagStyle), no necesita "ganarse". Racha (ritme setmanal, 2 trams) es
+   *  per al botó central — un retoc petit, ràpid d'aconseguir; visites
+   *  (volum acumulat, 5 trams) és per als temes — el premi "gran",
+   *  col·leccionable, amb Oro Rosa com a trofeu final igual que abans. */
   var MILESTONES = [
-    { id: "streak_3", type: "streak", threshold: 3, kind: "tagStyle", value: "numbers", icon: "🔥" },
-    { id: "streak_6", type: "streak", threshold: 6, kind: "theme", value: "petroleo", icon: "🔥" },
-    { id: "streak_10", type: "streak", threshold: 10, kind: "fabStyle", value: "tint", icon: "🔥" },
-    { id: "visits_10", type: "visits", threshold: 10, kind: "tagStyle", value: "symbols", icon: "⚽" },
-    { id: "visits_25", type: "visits", threshold: 25, kind: "theme", value: "vino", icon: "⚽" },
-    { id: "visits_50", type: "visits", threshold: 50, kind: "theme", value: "rosa", icon: "🏆" }
+    { id: "streak_3", type: "streak", threshold: 3, kind: "fabStyle", value: "glass", icon: "🔥" },
+    { id: "streak_8", type: "streak", threshold: 8, kind: "fabStyle", value: "tint", icon: "🔥" },
+    { id: "visits_8", type: "visits", threshold: 8, kind: "theme", value: "indigo", icon: "⚽" },
+    { id: "visits_18", type: "visits", threshold: 18, kind: "theme", value: "terracota", icon: "⚽" },
+    { id: "visits_30", type: "visits", threshold: 30, kind: "theme", value: "petroleo", icon: "⚽" },
+    { id: "visits_45", type: "visits", threshold: 45, kind: "theme", value: "vino", icon: "⚽" },
+    { id: "visits_65", type: "visits", threshold: 65, kind: "theme", value: "rosa", icon: "🏆" }
   ];
   var LOYALTY_REVEAL_VISITS = 5; // a partir de esta visita se muestra la sección en Ajustes
 
@@ -189,8 +206,11 @@
       appearanceMode: "Aspecto", modeDay: "Día", modeEvening: "Tarde", modeNight: "Noche",
       modeDayHint: "Interfaz clara", modeEveningHint: "Tono intermedio, suave y agradable", modeNightHint: "Interfaz oscura",
       fontFamily: "Tipografía", fontSize: "Tamaño de letra",
+      leagueIdentifier: "Identificador de liga", tagStyleLetters: "Letras", tagStyleNumbers: "Números", tagStyleSymbols: "Símbolos",
       navStyle: "Barra de navegación", navStylePill: "Píldora", navStyleNotch: "Recorte",
       navStyleHint: "Elige cómo se ve la barra inferior", switchLeague: "Cambiar de liga", clearField: "Borrar",
+      filterByTeam: "Filtrar por equipo", allTeams: "Todos los equipos", rank1: "1º", rank2: "2º", rank3: "3º",
+      lineupEditorial: "Editorial", lineupSplit: "Columnas", lineupViewAs: "Ver alineaciones como",
       personalization: "Personalización",
       groupColor: "Color", groupFont: "Letra", groupNav: "Navegación", groupMode: "Modo",
       dataSection: "Datos",
@@ -223,17 +243,20 @@
       lineups: "Alineaciones", substitutes: "Suplentes", captain: "Capitán", goalkeeper: "Portero",
       referees: "Árbitros", openMaps: "Abrir en mapas", notAvailable: "No disponible",
       mapNotAvailable: "No tenemos la ubicación exacta de este campo",
-      home: "Local", away: "Visitante", noEvents: "Sin eventos registrados", venue: "Campo",
+      home: "Local", away: "Visitante", venueHome: "Casa", venueAway: "Fuera", noEvents: "Sin eventos registrados", venue: "Campo",
       points: "Puntos", formDetail: "Últimos resultados", clickResult: "Toca un resultado para ver el acta",
       confirmDelete: "¿Eliminar esta liga?", confirmDeleteHint: "Se quitará de tus favoritas.",
       cancel: "Cancelar", editAlias: "Editar alias", aliasPlaceholder: "Ej: Liga Hector Cubelles",
       saveAlias: "Guardar alias", skip: "Omitir",
       aliasModalTitle: "¡Liga añadida!", aliasModalHint: "Ponle un nombre corto para reconocerla fácilmente (opcional)",
       username: "Nombre de usuario", usernameHint: "Así te verán en comentarios y quinielas",
+      profilePromptIntro: "Llevas un tiempo usando la app — nos ayudaría mucho conocerte un poco mejor para seguir mejorándola. Es opcional.",
       save: "Guardar", editName: "Editar", followedCount: "activas",
       champions: "Champions", europa: "Europa", relegation: "Descenso",
       yourTeam: "Tu equipo", matchOfYourTeam: "Partido de tu equipo", final: "FINAL", scheduled: "Programado", live: "EN DIRECTO",
-      restOfMatches: "Resto de partidos",
+      myMatches: "Mis partidos", otherTeams: "Resto de equipos", upcomingMatches: "Próximos partidos", viewField: "Ver campo",
+      suspended: "SUSPENDIDO", postponed: "APLAZADO", rescheduled: "Partido aplazado fuera de su orden",
+      restOfMatches: "Resto de partidos", restOfScorers: "Resto de goleadores",
       welcomeTitle: "¡Bienvenido a nouFutbolCAT!", welcomeSubtitle: "Antes de empezar",
       welcomeBody: "Si quieres, escribe tu email — es opcional, y solo sirve para guardar tus ligas favoritas. Ahora añade al menos una liga para seguir sus resultados; una vez añadida, podrás marcar tu equipo favorito y poner su escudo como fondo de pantalla.",
       welcomeStart: "Empezar",
@@ -295,8 +318,11 @@
       appearanceMode: "Aspecte", modeDay: "Dia", modeEvening: "Tarda", modeNight: "Nit",
       modeDayHint: "Interfície clara", modeEveningHint: "To intermedi, suau i agradable", modeNightHint: "Interfície fosca",
       fontFamily: "Tipografia", fontSize: "Mida de lletra",
+      leagueIdentifier: "Identificador de lliga", tagStyleLetters: "Lletres", tagStyleNumbers: "Números", tagStyleSymbols: "Símbols",
       navStyle: "Barra de navegació", navStylePill: "Píndola", navStyleNotch: "Retall",
       navStyleHint: "Tria com es veu la barra inferior", switchLeague: "Canviar de lliga", clearField: "Esborrar",
+      filterByTeam: "Filtrar per equip", allTeams: "Tots els equips", rank1: "1r", rank2: "2n", rank3: "3r",
+      lineupEditorial: "Editorial", lineupSplit: "Columnes", lineupViewAs: "Veure alineacions com a",
       personalization: "Personalització",
       groupColor: "Color", groupFont: "Lletra", groupNav: "Navegació", groupMode: "Mode",
       dataSection: "Dades",
@@ -329,17 +355,20 @@
       lineups: "Alineacions", substitutes: "Suplents", captain: "Capità", goalkeeper: "Porter",
       referees: "Àrbitres", openMaps: "Obrir als mapes", notAvailable: "No disponible",
       mapNotAvailable: "No tenim la ubicació exacta d'aquest camp",
-      home: "Local", away: "Visitant", noEvents: "Sense esdeveniments registrats", venue: "Camp",
+      home: "Local", away: "Visitant", venueHome: "Casa", venueAway: "Fora", noEvents: "Sense esdeveniments registrats", venue: "Camp",
       points: "Punts", formDetail: "Últims resultats", clickResult: "Toca un resultat per veure l'acta",
       confirmDelete: "Eliminar aquesta lliga?", confirmDeleteHint: "Es traurà de les teves preferides.",
       cancel: "Cancel·lar", editAlias: "Editar àlies", aliasPlaceholder: "Ex: Lliga Hector Cubelles",
       saveAlias: "Desar àlies", skip: "Ometre",
       aliasModalTitle: "Lliga afegida!", aliasModalHint: "Posa-li un nom curt per reconèixer-la fàcilment (opcional)",
       username: "Nom d'usuari", usernameHint: "Així et veuran en comentaris i travesses",
+      profilePromptIntro: "Fa temps que fas servir l'app — ens ajudaria molt conèixer-te una mica millor per seguir millorant-la. És opcional.",
       save: "Desar", editName: "Editar", followedCount: "actives",
       champions: "Champions", europa: "Europa", relegation: "Descens",
       yourTeam: "El teu equip", matchOfYourTeam: "Partit del teu equip", final: "FINAL", scheduled: "Programat", live: "EN DIRECTE",
-      restOfMatches: "Resta de partits",
+      myMatches: "Els meus partits", otherTeams: "Resta d'equips", upcomingMatches: "Pròxims partits", viewField: "Veure camp",
+      suspended: "SUSPÈS", postponed: "AJORNAT", rescheduled: "Partit ajornat fora del seu ordre",
+      restOfMatches: "Resta de partits", restOfScorers: "Resta de golejadors",
       welcomeTitle: "Benvingut a nouFutbolCAT!", welcomeSubtitle: "Abans de començar",
       welcomeBody: "Si vols, escriu el teu email — és opcional, i només serveix per guardar les teves lligues preferides. Ara afegeix almenys una lliga per seguir els seus resultats; un cop afegida, podràs marcar el teu equip preferit i posar el seu escut com a fons de pantalla.",
       welcomeStart: "Començar",
@@ -404,16 +433,61 @@
    *  restricción de navegador) y devuelve la respuesta con las cabeceras
    *  CORS que sí necesita el navegador. FETCH_TIMEOUT_MS evita que una
    *  función lenta o caída deje la petición colgada para siempre. */
-  var FCF_PROXY_FUNCTION_URL = "https://europe-west1-noufutbolcat.cloudfunctions.net/fcfProxy";
+  // Las IPs de salida de Google Cloud (cualquier región) y de Deno Deploy
+  // quedaron bloqueadas por CloudFront delante de fcf.cat — confirmado que
+  // es un bloqueo por categoría "proveedor de hosting", no una IP concreta.
+  // El proxy real ahora vive en Cloudflare Workers (cf-worker.js),
+  // confirmado que SÍ responde: devuelve JSON real de fcf.cat sin bloqueo.
+  var FCF_PROXY_CF = "https://noufutbolcat.esotericapp.workers.dev/";
+  // Diagnóstico A/B (panel admin → "Diagnòstic: proveïdor del proxy FCF"):
+  // deja probar si la Cloud Function antigua (la que supuestamente estaba
+  // bloqueada) sigue fallando hoy, SIN tocar el comportamiento normal de
+  // nadie — el interruptor vive en localStorage, no en Firestore/config
+  // compartida, así que activarlo en un navegador de admin no cambia nada
+  // para el resto de usuarios: cada uno sigue con Cloudflare por defecto.
+  var FCF_PROXY_GCF = "https://europe-west1-noufutbolcat.cloudfunctions.net/fcfProxy";
+  var FCF_PROXY_PROVIDER_KEY = "newfutbolcat_fcf_proxy_provider";
+  var FCF_PROXY_LOG_KEY = "newfutbolcat_fcf_proxy_log";
+  var FCF_PROXY_LOG_MAX = 30;
+  function activeFcfProxy() {
+    try {
+      return localStorage.getItem(FCF_PROXY_PROVIDER_KEY) === "gcf"
+        ? { url: FCF_PROXY_GCF, id: "gcf" }
+        : { url: FCF_PROXY_CF, id: "cf" };
+    } catch (e) {
+      return { url: FCF_PROXY_CF, id: "cf" };
+    }
+  }
+  function logFcfProxyAttempt(entry) {
+    try {
+      var log = JSON.parse(localStorage.getItem(FCF_PROXY_LOG_KEY) || "[]");
+      log.push(entry);
+      if (log.length > FCF_PROXY_LOG_MAX) log = log.slice(log.length - FCF_PROXY_LOG_MAX);
+      localStorage.setItem(FCF_PROXY_LOG_KEY, JSON.stringify(log));
+    } catch (e) {}
+  }
   var FETCH_TIMEOUT_MS = 8000;
+  // Confirmado con datos reales (octubre 2026): la FCF, cuando está
+  // saturada, no devuelve un error HTTP — responde 200 OK con un cuerpo que
+  // PARECE válido pero está vacío y lleva un campo "error" colado dentro
+  // (p.ej. {"data":[],"promociones":[],"error":"Queue limit reached."}).
+  // Sin tratarlo como fallo de verdad, se leía como "esta liga no tiene
+  // datos" en silencio, sin ningún aviso — ver el chequeo de data.error más
+  // abajo. Suele ser transitorio (saturación momentània pròpia de la FCF),
+  // así que vale la pena reintentar un parell de cops abans de rendir-se.
+  var FCF_FETCH_RETRIES = 2;
+  var FCF_FETCH_RETRY_DELAY_MS = 1300;
   // Caché compartida (Firestore, clubTeamsCache/) del modal "Equips del
   // club": resolver a qué liga pertenece cada equipo es caro (decenas de
   // peticiones), así que solo se recalcula si la caché no existe o tiene
   // más de esto — el resto de aperturas del mismo enlace son instantáneas.
   var CLUB_CACHE_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000; // 2 días
-  function fcfFetch(urlOrPath) {
+  function fcfFetch(urlOrPath, _retriesLeft) {
+    var retriesLeft = _retriesLeft == null ? FCF_FETCH_RETRIES : _retriesLeft;
     var url = urlOrPath.indexOf("http") === 0 ? urlOrPath : FCF_BASE + urlOrPath;
-    var full = FCF_PROXY_FUNCTION_URL + "?url=" + encodeURIComponent(url);
+    var proxy = activeFcfProxy();
+    var full = proxy.url + "?url=" + encodeURIComponent(url);
+    var startedAt = Date.now();
     var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     var timer = controller ? setTimeout(function () { controller.abort(); }, FETCH_TIMEOUT_MS) : null;
     return fetch(full, { headers: { Accept: "application/json" }, signal: controller ? controller.signal : undefined })
@@ -423,14 +497,28 @@
       })
       .then(function (data) {
         if (data == null) throw new Error("Empty");
+        // Ver el comentario de FCF_FETCH_RETRIES — un 200 OK con "error"
+        // dentro del cuerpo es un fallo real, no datos vacíos legítimos.
+        if (data && typeof data === "object" && !Array.isArray(data) && data.error) throw new Error(String(data.error));
         return data;
+      })
+      .then(function (result) { if (timer) clearTimeout(timer); return result; }, function (err) { if (timer) clearTimeout(timer); throw err; })
+      .then(function (result) {
+        logFcfProxyAttempt({ t: Date.now(), provider: proxy.id, path: urlOrPath, ok: true, ms: Date.now() - startedAt });
+        return result;
       })
       .catch(function (e) {
         var reason = e && e.name === "AbortError" ? "timeout (" + FETCH_TIMEOUT_MS + "ms)" : (e && e.message ? e.message : e);
+        var willRetry = retriesLeft > 0;
+        logFcfProxyAttempt({ t: Date.now(), provider: proxy.id, path: urlOrPath, ok: false, ms: Date.now() - startedAt, err: String(reason), retrying: willRetry });
+        if (willRetry) {
+          console.warn("[fcfFetch] " + url + " falló (" + reason + "); reintentando en " + FCF_FETCH_RETRY_DELAY_MS + "ms (" + retriesLeft + " intento(s) más)...");
+          return new Promise(function (resolve) { setTimeout(resolve, FCF_FETCH_RETRY_DELAY_MS); })
+            .then(function () { return fcfFetch(urlOrPath, retriesLeft - 1); });
+        }
         console.error("[fcfFetch] La función proxy falló para " + url + ":", reason);
         throw e instanceof Error ? e : new Error(String(reason));
-      })
-      .then(function (result) { if (timer) clearTimeout(timer); return result; }, function (err) { if (timer) clearTimeout(timer); throw err; });
+      });
   }
 
   /** Buscador de clubs de fcf.cat por nombre (parcial o literal). Usado
@@ -462,7 +550,7 @@
     var q = (query || "").trim();
     if (q.length < 2) return Promise.resolve([]);
     var target = "https://www.fcf.cat/api/clubs/search?q=" + encodeURIComponent(q) + (temp ? "&temp=" + encodeURIComponent(temp) : "");
-    var full = FCF_PROXY_FUNCTION_URL + "?url=" + encodeURIComponent(target);
+    var full = activeFcfProxy().url + "?url=" + encodeURIComponent(target);
     var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     var timer = controller ? setTimeout(function () { controller.abort(); }, FETCH_TIMEOUT_MS) : null;
     return fetch(full, { headers: { Accept: "application/json" }, signal: controller ? controller.signal : undefined })
@@ -491,7 +579,7 @@
    *  verdad, no hace falta "parse=" ni scraping: el proxy genérico basta. */
   function fetchClubInfo(clubId) {
     var target = "https://www.fcf.cat/api/clubs/" + encodeURIComponent(clubId);
-    var full = FCF_PROXY_FUNCTION_URL + "?url=" + encodeURIComponent(target);
+    var full = activeFcfProxy().url + "?url=" + encodeURIComponent(target);
     var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     var timer = controller ? setTimeout(function () { controller.abort(); }, FETCH_TIMEOUT_MS) : null;
     return fetch(full, { headers: { Accept: "application/json" }, signal: controller ? controller.signal : undefined })
@@ -792,8 +880,69 @@
     if (isNaN(d.getTime())) return true;
     return d.getTime() <= Date.now();
   }
+  /** Partit SUSPÈS (ajornat per pluja, camp en mal estat, etc.) — CONFIRMAT
+   *  amb un cas real (jornada 3, octubre 2026, 7 partits suspesos per
+   *  tempestes): la FCF fa servir ESTADO:"3" per a això a /api/competition/
+   *  partidos, sense cap altre camp dedicat. CERRADA no és fiable per
+   *  distingir-ho (alguns dels 7 partits reals tenien CERRADA:"1" i altres
+   *  CERRADA:"0", amb GOLES_CASA/FUERA sempre null) — exactament la causa
+   *  dels dos bugs reportats: amb CERRADA:"1" es mostrava "FINAL" amb
+   *  marcador buit, i amb CERRADA:"0" es quedava encallat mostrant només
+   *  l'hora, com si encara no s'hagués jugat. Es manté com a xarxa de
+   *  seguretat qualsevol altre ESTADO no mapejat (0=programat, 1/2=jugat) —
+   *  per si la FCF fa servir un codi diferent en una altra categoria/esport
+   *  per a suspès/ajornat — i també uns quants noms de camp de text/booleà
+   *  plausibles, encara que cap d'ells ha calgut en el cas real comprovat. */
+  function isSuspended(m) {
+    if (!m) return false;
+    // ESTADO de la FCF es la fuente fiable (confirmada contra datos reales:
+    // "3" = suspès) — si viene informado, es la ÚNICA autoridad. Antes, un
+    // texto que solo CONTUVIERA "apla" (p.ej. "aplaudiment" en un comentario
+    // de la acta mientras el partido está en directo) o cualquier ESTADO
+    // fuera de 0/1/2/3 (por si la FCF usaba otro código, p.ej. uno de "en
+    // joc" todavía no contemplado aquí) bastaban para pisar un ESTADO que en
+    // realidad decía que el partido seguía en marcha — así se veían partidos
+    // EN DIRECTO marcados como SUSPÈS. Con ESTADO informado como único
+    // criterio, ninguna de esas dos heurísticas puede ya anularlo.
+    if (m.ESTADO != null && m.ESTADO !== "") return m.ESTADO === "3";
+    // Sin ESTADO informado (no debería pasar en la práctica): heurística de
+    // texto/booleanos como última red de seguridad.
+    var textFields = [m.ESTADO_PARTIDO, m.OBSERVACIONES, m.OBSERVACION, m.RESULTADO, m.MOTIVO, m.INCIDENCIA, m.DESCRIPCION_ESTADO];
+    for (var i = 0; i < textFields.length; i++) {
+      var v = (textFields[i] == null ? "" : String(textFields[i])).toUpperCase();
+      if (v.indexOf("SUSP") !== -1 || v.indexOf("APLA") !== -1) return true;
+    }
+    var boolFields = [m.SUSPENDIDO, m.SUSPES, m.APLAZADO, m.AJORNAT];
+    for (var j = 0; j < boolFields.length; j++) {
+      var b = boolFields[j];
+      if (b === true || b === "1" || b === 1 || b === "S" || b === "s") return true;
+    }
+    return false;
+  }
+  /** Partit AJORNAT — CONFIRMAT amb un cas real (jornada 2, octubre 2026):
+   *  la FCF fa servir ESTADO:"2" per a un partit que encara no s'ha
+   *  començat a jugar i s'ha reprogramat (sense CERRADA ni GOLES). És un
+   *  concepte diferent de "suspès" (ESTADO:"3", el partit va arribar a
+   *  començar i es va interrompre): un ajornat ni tan sols ha trepitjat la
+   *  gespa. Abans ESTADO:"2" es tractava (per error) com a "partit jugat"
+   *  dins matchIsPlayed() — amb l'hora de COMIENZO1 ja passada, això feia
+   *  que un partit ajornat es mostrés com "Final" amb marcador null-null. */
+  function isAjornat(m) {
+    return !!(m && m.ESTADO === "2");
+  }
+  /** Partit EN DIRECTE amb marcador provisional — CONFIRMAT amb un cas real
+   *  (jornada 2, octubre 2026, partit seguit en directe de principi a fi):
+   *  la FCF fa servir ESTADO:"6" durant tot el tram en directe (almenys pel
+   *  descans — no s'ha pogut confirmar encara si 1a part/2a part tenen un
+   *  codi propi o comparteixen aquest mateix "6"). Es fa servir com a
+   *  reforç de l'heurística hasScore() (gols>0), que per si sola fallaria
+   *  amb un marcador en directe 0-0. */
+  function isLive(m) {
+    return !!(m && m.ESTADO === "6");
+  }
   function matchIsPlayed(m) {
-    return (m.CERRADA === "1" || m.ESTADO === "1" || m.ESTADO === "2") && hasKickedOff(m);
+    if (isSuspended(m) || isAjornat(m)) return false;
+    return (m.CERRADA === "1" || m.ESTADO === "1") && hasKickedOff(m);
   }
 
   function dateKeyOf(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
@@ -1015,7 +1164,7 @@
     }
   }
 
-  var createApp = Vue.createApp, ref = Vue.ref, computed = Vue.computed, watch = Vue.watch, onMounted = Vue.onMounted, reactive = Vue.reactive;
+  var createApp = Vue.createApp, ref = Vue.ref, computed = Vue.computed, watch = Vue.watch, onMounted = Vue.onMounted, reactive = Vue.reactive, nextTick = Vue.nextTick;
 
   createApp({
     setup: function () {
@@ -1178,19 +1327,64 @@
       });
       var scorers = ref([]);
       var scorersLoading = ref(false);
+      var scorerTeamFilter = ref(""); // nombre_equipo exacto, o "" = tots els equips
+      var scorerFilterOpen = ref(false);
+      /** Equips pels quals té sentit filtrar: només els que TENEN algun
+       *  golejador (derivat del propi array de scorers, no de standings —
+       *  si vingués de standings podríem oferir un equip sense cap
+       *  golejador i deixar la llista buida en triar-lo). Deduplicat per
+       *  nom (primer escut trobat), ordenat alfabèticament. */
+      var scorerTeams = computed(function () {
+        var seen = {};
+        var out = [];
+        scorers.value.forEach(function (p) {
+          var name = p && p.nombre_equipo;
+          if (!name || seen[name]) return;
+          seen[name] = true;
+          out.push({ name: name, escudo: p.escudo });
+        });
+        out.sort(function (a, b) { return a.name.localeCompare(b.name); });
+        return out;
+      });
+      var filteredScorers = computed(function () {
+        if (!scorerTeamFilter.value) return scorers.value;
+        return scorers.value.filter(function (p) { return p.nombre_equipo === scorerTeamFilter.value; });
+      });
+      var scorerFilterEscudo = computed(function () {
+        var found = scorerTeams.value.find(function (tm) { return tm.name === scorerTeamFilter.value; });
+        return found ? found.escudo : "";
+      });
+      function toggleScorerFilter() { scorerFilterOpen.value = !scorerFilterOpen.value; leagueMenuOpen.value = false; }
+      function selectScorerTeamFilter(name) { scorerTeamFilter.value = name; scorerFilterOpen.value = false; }
       var selectedJornada = ref("1");
       var selectedCalJornada = ref("1"); // jornada mostrada en Calendario, independiente de Resultados
+      var calActiveTab = ref("mine"); // "mine" (cadena del equip favorit) | "others" (resta d'equips, per jornada)
 
       var modalType = ref(null);
       var modalLoading = ref(false);
       var modalData = ref(null);
       var actaLineupOpen = reactive({ home: false, away: false }); // desplegable de alineaciones, colapsado por defecto
+      /** Com es dibuixen les alineacions dins l'acta — "editorial" (dorsal
+       *  tipogràfic gran, un equip desplegable darrere l'altre, el mateix
+       *  patró d'acordió que ja hi havia) o "split" (els dos equips en
+       *  columnes una al costat de l'altra, sense acordió). Es recorda
+       *  entre sessions amb la seva pròpia clau — no forma part del bloc
+       *  gran de preferències sincronitzat amb Firestore (PREFS_KEY),
+       *  perquè és només un gust visual local, no un ajust de l'app. */
+      var lineupDisplayMode = ref((function () {
+        try { var v = localStorage.getItem("newfutbolcat_lineup_mode"); return v === "split" ? "split" : "editorial"; } catch (e) { return "editorial"; }
+      })());
+      function setLineupDisplayMode(m) {
+        lineupDisplayMode.value = m;
+        try { localStorage.setItem("newfutbolcat_lineup_mode", m); } catch (e) {}
+      }
       var confirmDeleteIdx = ref(null);
       var aliasEditIdx = ref(null);
       var aliasDraft = ref("");
       var nameModalOpen = ref(false);
       var nameDraft = ref("");
       var emailDraft = ref("");
+      var profilePromptActive = ref(false); // true cuando el modal de perfil se ha abierto SOLO porque lo ofrecimos nosotros (ver maybeOfferProfilePrompt) — cambia el texto de cabecera por uno más explicativo
       var aliasModalOpen = ref(false); // se abre justo tras añadir cualquier liga, para ofrecer un alias
       var aliasModalDraft = ref("");
       var aliasModalIdx = ref(null);
@@ -1341,6 +1535,142 @@
         return groupMatchesByDay(currentMatches.value.filter(function (x) {
           return !(isFavoriteTeam(x.NOMBRE_CASA) || isFavoriteTeam(x.NOMBRE_FUERA));
         }));
+      });
+      /** Fecha real (ms) de un partido, a partir de COMIENZO1 — base común
+       *  para ordenar por fecha en vez de por número de jornada (ver
+       *  favTeamChain/othersByJornada: una jornada aplazada varios meses,
+       *  con nueva fecha ya asignada por la FCF, debe reubicarse donde le
+       *  toca cronológicamente, no quedarse encajada entre las jornadas
+       *  vecinas por número). */
+      function matchDateMs(m) {
+        return new Date(String((m && m.COMIENZO1) || "").replace(" ", "T")).getTime() || 0;
+      }
+      /** Calendari → pestanya "Els meus partits": TOTS els partits del
+       *  propi equip de tota la temporada (no només la jornada seleccionada),
+       *  ordenats per la data REAL del partit (no pel número de jornada —
+       *  una jornada ajornada mesos ha de reubicar-se on toca), amb el
+       *  resultat (w/d/l) ja calculat per pintar el node de la cadena —
+       *  mateix càlcul que history dins openTeam(). Marca amb isAnchor=true
+       *  el primer partit (en ordre de data) de la jornada "actual" o
+       *  posterior (veure criteri més avall), perquè la vista pugui fer
+       *  scroll fins allà en obrir-se. */
+      var favTeamChain = computed(function () {
+        var out = [];
+        jornadas.value.forEach(function (j) {
+          (partidos.value[j] || []).forEach(function (m) {
+            if (isByeMatch(m)) return;
+            var isH = isFavoriteTeam(m.NOMBRE_CASA);
+            var isA = isFavoriteTeam(m.NOMBRE_FUERA);
+            if (!isH && !isA) return;
+            var r = null;
+            if (isPlayed(m)) {
+              var gc = parseInt(m.GOLES_CASA, 10) || 0, gf = parseInt(m.GOLES_FUERA, 10) || 0;
+              r = gc === gf ? "d" : (isH ? (gc > gf ? "w" : "l") : (gf > gc ? "w" : "l"));
+            }
+            // dotClass/dotLetter ya resueltos aquí (no en la plantilla): el
+            // nodo de la cadena necesita distinguir jugado (w/d/l) de
+            // suspendido/en directo/programado, que isPlayed() por sí solo
+            // no diferencia (todos son "no jugado").
+            var state = matchStateKey(m);
+            var dotClass = r || (state === "live" ? "live" : state === "suspended" ? "susp" : state === "postponed" ? "post" : "sch");
+            var dotLetter = r === "w" ? "G" : r === "d" ? "E" : r === "l" ? "P" : (state === "live" ? "●" : state === "suspended" ? "!" : state === "postponed" ? "A" : "—");
+            out.push({ match: m, jornada: j, isHome: isH, r: r, dotClass: dotClass, dotLetter: dotLetter });
+          });
+        });
+        out.sort(function (a, b) { return matchDateMs(a.match) - matchDateMs(b.match); });
+        // Un partit ajornat per suspensió pot acabar reubicat per data entre
+        // jornades molt posteriors a la seva (p.ex. jornada 2 jugada entre
+        // la 8 i la 9) — es marca outOfOrder=true quan el número de jornada
+        // "retrocedeix" respecte al més alt vist fins ara en ordre de data,
+        // perquè la plantilla ho pugui ressaltar en comptes de deixar-ho
+        // passar com si fos l'ordre natural de la temporada.
+        var highestJSeen = -Infinity;
+        out.forEach(function (item) {
+          var jn = parseInt(item.jornada, 10);
+          item.outOfOrder = jn < highestJSeen;
+          if (jn > highestJSeen) highestJSeen = jn;
+        });
+        // L'àncora NO mira si cada partit concret està pendent (una jornada
+        // gairebé acabada amb només un parell de partits reubicats mesos
+        // després no ha de "retenir" l'àncora): fa servir el mateix criteri
+        // de progressió per NÚMERO de jornada que ja fa servir la resta de
+        // l'app (latestJornadaByDate, selectedCalJornada) — la jornada justa
+        // després de l'última que ja ha començat per data. Es marca el
+        // primer partit (en ordre de data) que pertanyi a aquesta jornada o
+        // a una de posterior.
+        var anchorJ = parseInt(selectedCalJornada.value, 10);
+        var anchorIdx = isNaN(anchorJ) ? -1 : out.findIndex(function (item) { return parseInt(item.jornada, 10) >= anchorJ; });
+        if (anchorIdx !== -1) out[anchorIdx].isAnchor = true;
+        return out;
+      });
+      /** Calendari → pestanya "Resta d'equips": TOTES les jornades (jugades
+       *  i pendents, no només les que falten), ordenades per la data real
+       *  del seu primer partit NO suspès (una jornada ajornada s'ha de veure
+       *  on toca per data, no on toca pel seu número). Cada jornada porta ja
+       *  els seus partits agrupats per dia amb groupMatchesByDay(). Es marca
+       *  amb isAnchor=true la jornada que coincideix amb selectedCalJornada
+       *  — mateix criteri de progressió per número que ja fa servir la resta
+       *  de l'app (latestJornadaByDate), perquè una jornada gairebé acabada
+       *  amb un parell de partits reubicats mesos després no "retingui"
+       *  l'àncora per davant de la jornada que de veritat toca ara. */
+      var othersByJornada = computed(function () {
+        var groups = jornadas.value.map(function (j) {
+          var matches = (partidos.value[j] || []).filter(function (m) { return !isByeMatch(m); });
+          // La data de la jornada (per ordenar-la cronològicament) s'ha de
+          // basar en els seus partits DE VERITAT (no suspesos): un partit
+          // suspès es queda clavat a la seva data vella, i si la deixéssim
+          // influir el mínim de la jornada, una jornada ja gairebé jugada
+          // (amb només un partit suspès pendent) es colaria per davant de
+          // la jornada que de veritat toca ara, perquè el seu "mínim" fals
+          // sembla més antic del que és. Només si TOTS els partits estan
+          // suspesos (no hi ha cap data de referència millor) es fa servir
+          // la data de tots.
+          var dateBasisMatches = matches.filter(function (m) { var k = matchStateKey(m); return k !== "suspended" && k !== "postponed"; });
+          if (!dateBasisMatches.length) dateBasisMatches = matches;
+          var dateMs = dateBasisMatches.length ? Math.min.apply(null, dateBasisMatches.map(matchDateMs)) : 0;
+          return { jornada: j, days: groupMatchesByDay(matches), dateMs: dateMs, isAnchor: j === selectedCalJornada.value };
+        });
+        groups.sort(function (a, b) { return a.dateMs - b.dateMs; });
+        return groups;
+      });
+      /** Les dues pestanyes de Calendari mostren TOTA la temporada, però
+       *  s'obren sempre pels pròxims partits: salten fins l'element marcat
+       *  isAnchor (favTeamChain / othersByJornada) en obrir la pestanya
+       *  corresponent o en carregar dades noves (canvi de lliga). */
+      /** La pantalla de Calendari (com totes les pantalles) va embolcallada
+       *  en un <Transition name="tab-fade" mode="out-in">: amb "out-in" el
+       *  Vue no crea el DOM de la pantalla nova fins que la sortida de
+       *  l'anterior ha acabat (.14s) — un sol nextTick() no n'hi ha prou,
+       *  es resol molt abans que això i es troba chainAnchor/chainScroll
+       *  encara inexistents. Per això es reintenta en cada frame fins que
+       *  els elements apareixen (o es renuncia després de ~20 frames). */
+      function scrollToAnchor(anchorId, scrollerId, triesLeft) {
+        nextTick(function () {
+          var el = document.getElementById(anchorId);
+          var scroller = document.getElementById(scrollerId);
+          if (!el || !scroller) {
+            if (triesLeft === undefined) triesLeft = 20;
+            if (triesLeft > 0) requestAnimationFrame(function () { scrollToAnchor(anchorId, scrollerId, triesLeft - 1); });
+            return;
+          }
+          var delta = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+          scroller.scrollTop += delta - 4;
+        });
+      }
+      function scrollChainToAnchor() { scrollToAnchor("chainAnchor", "chainScroll"); }
+      function scrollOthersToAnchor() { scrollToAnchor("othersAnchor", "othersScroll"); }
+      watch(calActiveTab, function (v) { if (v === "mine") scrollChainToAnchor(); else scrollOthersToAnchor(); });
+      watch(favTeamChain, function () { if (calActiveTab.value === "mine") scrollChainToAnchor(); });
+      watch(othersByJornada, function () { if (calActiveTab.value === "others") scrollOthersToAnchor(); });
+      // La pantalla de Calendari només es munta al DOM quan s'hi entra per
+      // primera vegada (v-if="activeTab === 'calendar'"), així que si les
+      // dades ja estaven carregades d'abans (p.ex. es va obrir una altra
+      // pestanya primer) cap dels watchers anteriors arriba a disparar-se:
+      // no canvien ni calActiveTab ni favTeamChain/othersByJornada en entrar.
+      // Cal un disparador propi per a aquest primer cop.
+      watch(activeTab, function (v) {
+        if (v !== "calendar") return;
+        if (calActiveTab.value === "mine") scrollChainToAnchor(); else scrollOthersToAnchor();
       });
 
       function formatDayHeader(dayKey) {
@@ -2619,8 +2949,50 @@
         nameDraft.value = userName.value || "";
         emailDraft.value = email.value || "";
         nameModalOpen.value = true;
+        profilePromptActive.value = false; // abierto a mano desde Ajustes — maybeOfferProfilePrompt() lo vuelve a poner a true después de llamar a esto, si es el caso
       }
-      function closeNameModal() { nameModalOpen.value = false; }
+      function closeNameModal() { nameModalOpen.value = false; profilePromptActive.value = false; }
+      /** Ofrece amablemente rellenar nombre/email a quien ya usa la app con
+       *  regularidad (PROFILE_PROMPT_MIN_VISITS visitas) pero todavía no ha
+       *  dejado ninguno de los dos — útil para el desarrollo de la app, nunca
+       *  obligatorio. Mismo patrón de enfriamiento que el buscador de escudo
+       *  (ESCUDO_REPROMPT_VISITS): si se cierra sin rellenar, no se vuelve a
+       *  ofrecer hasta pasadas PROFILE_PROMPT_COOLDOWN_VISITS visitas más.
+       *  Solo localStorage (como ESCUDO_DISMISS_KEY/INSTALL_DISMISS_KEY) — no
+       *  hace falta sincronizarlo con Firestore, el peor caso de no hacerlo
+       *  es que se vuelva a ofrecer una vez de más en un dispositivo nuevo. */
+      function readProfilePromptState() {
+        try { return JSON.parse(localStorage.getItem(PROFILE_PROMPT_KEY) || "null"); } catch (e) { return null; }
+      }
+      function maybeOfferProfilePrompt() {
+        if (email.value || userName.value) return;
+        if (visitCount.value < PROFILE_PROMPT_MIN_VISITS) return;
+        var state = readProfilePromptState();
+        if (state && state.lastOfferedVisit != null && visitCount.value - state.lastOfferedVisit < PROFILE_PROMPT_COOLDOWN_VISITS) return;
+        try { localStorage.setItem(PROFILE_PROMPT_KEY, JSON.stringify({ lastOfferedVisit: visitCount.value })); } catch (e) {}
+        openNameModal();
+        profilePromptActive.value = true;
+      }
+      /** El panel de admin puede marcar a un usuario sin nombre/email (ver
+       *  users/{uid}.adminInvitePending, botón "Convidar a registrar-se" en
+       *  admin.html) para que se le ofrezca el mismo modal de perfil que
+       *  maybeOfferProfilePrompt(), sin esperar a que llegue a las visitas
+       *  mínimas. Solo se comprueba contra Firestore cuando hay algo que
+       *  ADMIN pudiera haber visto de este usuario (favoritas o foto) —
+       *  igual que hasMeaningfulData en syncToFirestore: si no hay nada,
+       *  tampoco existe su documento en users/, así que ni merece la pena
+       *  iniciar sesión anónima solo para comprobarlo. */
+      function checkAdminInviteThenMaybePrompt() {
+        if (email.value || userName.value) { maybeOfferProfilePrompt(); return; }
+        if (!avatarUrl.value && !favoritas.value.length) { maybeOfferProfilePrompt(); return; }
+        whenSyncReady(function (sync) {
+          if (!sync || !sync.ENABLED || typeof sync.pullAdminInvite !== "function") { maybeOfferProfilePrompt(); return; }
+          sync.pullAdminInvite().then(function (invited) {
+            if (invited) { openNameModal(); profilePromptActive.value = true; }
+            else maybeOfferProfilePrompt();
+          }).catch(function () { maybeOfferProfilePrompt(); });
+        });
+      }
       /** Modal de contacto: mensaje libre a admin, guardado en Firestore
        *  (messages/, ver sendMessageToAdmin en firestore-sync.js). A
        *  diferencia de saveUser()/syncToFirestore(), esto NO es un envío en
@@ -2859,6 +3231,7 @@
         userName.value = (nameDraft.value || "").trim().slice(0, 24);
         email.value = em;
         nameModalOpen.value = false;
+        profilePromptActive.value = false;
         if (hadNoLeagues && em) {
           persistUserLocal();
           restoreFromEmailIfAny();
@@ -2867,7 +3240,7 @@
         }
       }
 
-      function toggleLeagueMenu() { leagueMenuOpen.value = !leagueMenuOpen.value; }
+      function toggleLeagueMenu() { leagueMenuOpen.value = !leagueMenuOpen.value; scorerFilterOpen.value = false; }
 
       /** Busca el escudo de "teamName" dentro de UNA liga en concreto: si es
        *  la liga activa, primero en standings/partidos (recién cargados, más
@@ -3176,6 +3549,18 @@
         refreshLeagueFavoriteEscudos(); // ver comentario en selectFavTeamSuggestion: saca esta liga de "en observación"
       }
 
+      // La FCF ha cambiado el formato de /partidos: antes era directamente el
+      // mapa { "1": [...], "2": [...] }, ahora a veces llega envuelto como
+      // { partidos: { "1": [...], ... }, jornada: { codjornada, fecha, total } }.
+      // Esta función desenvuelve esa forma nueva si aparece, y si no, deja
+      // pasar la antigua tal cual (por si la FCF vuelve a cambiarlo o alterna).
+      function unwrapPartidos(data) {
+        if (data && typeof data === "object" && !Array.isArray(data) && data.partidos && typeof data.partidos === "object") {
+          return data.partidos;
+        }
+        return data;
+      }
+
       function loadLeagueData() {
         var league = activeLeague.value;
         if (!league) return;
@@ -3194,7 +3579,7 @@
           fcfFetch("/classificacio?grupId=" + league.grupId).catch(function () { return null; })
         ])
           .then(function (results) {
-            var data = results[0];
+            var data = unwrapPartidos(results[0]);
             var classificacio = results[1];
             partidos.value = data || {};
             standings.value = classificacio ? mapClassificacio(classificacio) : computeStandings(partidos.value);
@@ -3216,7 +3601,11 @@
           })
           .catch(function (e) { showAlert("error", String((e && e.message) || e)); })
           .then(function () { loading.value = false; });
-        loadScorers();
+        // Desfasado a propósito (no a la vez que partidos/classificacio de
+        // arriba): disparar las 3 peticiones en el mismo instante es
+        // precisamente lo que más fácil hace toparse con el "Queue limit"
+        // propio de la FCF cuando está saturada (ver FCF_FETCH_RETRIES).
+        setTimeout(loadScorers, 450);
       }
       /** Botón de Ajustes para forzar una nueva consulta a la web de la FCF,
        *  por si los datos mostrados se han quedado desactualizados. */
@@ -3229,6 +3618,8 @@
        *  el banner de error rojo — si falla, la pestaña simplemente queda vacía. */
       function loadScorers() {
         var league = activeLeague.value;
+        scorerTeamFilter.value = ""; // l'equip filtrat pertany a la lliga anterior — no té sentit mantenir-lo
+        scorerFilterOpen.value = false;
         if (!league) { scorers.value = []; return; }
         scorersLoading.value = true;
         fcfFetch("/goleadores?grupId=" + league.grupId + "&temporada=" + league.temporadaId)
@@ -3305,6 +3696,17 @@
           });
         } catch (e) { return str; }
       }
+      /** Como formatDate(), pero sin hora/minuto — para sitios donde la hora
+       *  ya se muestra aparte (p. ej. dentro del círculo del medallón de la
+       *  cadena "Els meus partits") y repetirla sería ruido. */
+      function formatDateOnly(str) {
+        if (!str) return "—";
+        var d = new Date(String(str).replace(" ", "T"));
+        if (isNaN(d.getTime())) return str;
+        try {
+          return d.toLocaleDateString(lang.value === "cat" ? "ca-ES" : "es-ES", { day: "2-digit", month: "short" });
+        } catch (e) { return str; }
+      }
       function formatTime(str) {
         if (!str) return "—";
         var d = new Date(String(str).replace(" ", "T"));
@@ -3327,6 +3729,16 @@
       function isPlayed(m) {
         return matchIsPlayed(m);
       }
+      /** Passarel·la cap a isSuspended() (mòdul) per poder-la fer servir des
+       *  de la plantilla, mateix patró que isPlayed()/matchIsPlayed(). */
+      function matchSuspended(m) {
+        return isSuspended(m);
+      }
+      /** Passarel·la cap a isAjornat() (mòdul), mateix patró que
+       *  isSuspended()/matchSuspended(). */
+      function matchAjornat(m) {
+        return isAjornat(m);
+      }
       /** isPlayed() decide si el partido ha TERMINADO de verdad (para poner
        *  "Final"). Pero un marcador real y visible es una cosa distinta de
        *  "ha terminado": un partido EN DIRECTO con algún gol ya no está
@@ -3336,6 +3748,32 @@
        *  "Final" o no. */
       function hasScore(m) {
         return isPlayed(m) || (parseInt(m.GOLES_CASA, 10) || 0) + (parseInt(m.GOLES_FUERA, 10) || 0) > 0;
+      }
+      /** Clau d'estat d'un partit per a la franja/icona de Resultats,
+       *  Calendari i la targeta del favorit — un sol lloc que decideix
+       *  "scheduled"/"live"/"final"/"suspended"/"postponed" perquè la
+       *  plantilla només l'hagi de consultar, no recalcular-ho cada vegada
+       *  amb els mateixos isPlayed()/hasScore()/isSuspended()/isAjornat()
+       *  de sempre. Codis ESTADO confirmats amb dades reals: "0" pendent,
+       *  "1" finalitzat, "2" ajornat, "3" suspès, "6" en directe — encara no
+       *  hi ha codi confirmat per a 1a part/descans/2a part per separat. */
+      function matchStateKey(m) {
+        if (isSuspended(m)) return "suspended";
+        if (isAjornat(m)) return "postponed";
+        if (isPlayed(m)) return "final";
+        if (isLive(m) || hasScore(m)) return "live";
+        return "scheduled";
+      }
+      /** Text que acompanya la icona d'estat — reutilitza les mateixes
+       *  traduccions que ja feia servir el text pla d'abans, així que cap
+       *  clau nova d'i18n. */
+      function statusLabel(m) {
+        var k = matchStateKey(m);
+        if (k === "suspended") return t.value.suspended;
+        if (k === "postponed") return t.value.postponed;
+        if (k === "final") return t.value.final;
+        if (k === "live") return t.value.live;
+        return formatTime(m.COMIENZO1);
       }
       /** Las franjas de Champions/Europa/Descens solo deben pintarse cuando
        *  reflejan información real que venga de la FCF (ascens, descens, fase
@@ -3514,7 +3952,7 @@
         Promise.all([fcfFetch(FCF_ACTA + m.CODACTA), partidosPromise, classificacioPromise])
           .then(function (results) {
             var acta = results[0];
-            var freshPartidos = results[1];
+            var freshPartidos = unwrapPartidos(results[1]);
             var classificacio = results[2];
             var freshMatch = m;
             if (freshPartidos) {
@@ -3614,7 +4052,7 @@
         loadUser();
         trackVisit();
         trackTabView(activeTab.value);
-        pullLatestFromCloudOnLoad().then(function () { syncToFirestore(); });
+        var cloudPullPromise = pullLatestFromCloudOnLoad().then(function () { syncToFirestore(); });
         // "?club=" (enlace de admin con la ficha de un club): independiente
         // del flujo de "?j="/bienvenida de abajo, así que no se encadena con
         // él — solo abre su propio modal si el parámetro está presente.
@@ -3624,7 +4062,7 @@
         // que es async — el resto de la secuencia de arranque espera a que
         // termine (se resuelve al instante si no hay "?j=" en la URL, que
         // es el caso normal para la inmensa mayoría de visitas).
-        handleJoinFromLink().then(function () {
+        var joinPromise = handleJoinFromLink().then(function () {
           if (!localStorage.getItem(ONBOARDED_KEY)) {
             localStorage.setItem(ONBOARDED_KEY, "1");
             welcomeModalOpen.value = true;
@@ -3635,6 +4073,14 @@
               if (favoritas.value.length) loadLeagueData();
               else activeTab.value = "settings";
             });
+        });
+        // El aviso de "rellena tu perfil" espera a las dos cadenas de arriba:
+        // a cloudPullPromise porque email/userName pueden venir de la nube
+        // (otro dispositivo) y todavía no haberse aplicado en local cuando
+        // arranca esta función; a joinPromise porque decide si toca abrir el
+        // modal de bienvenida, y los dos modales no deben pisarse.
+        Promise.all([cloudPullPromise, joinPromise]).then(function () {
+          if (!welcomeModalOpen.value) checkAdminInviteThenMaybePrompt();
         });
       });
 
@@ -3680,6 +4126,7 @@
         aliasEditIdx: aliasEditIdx, aliasDraft: aliasDraft, leagueLabel: leagueLabel, zoneClass: zoneClass,
         leagueColor: leagueColor,
         nameModalOpen: nameModalOpen, nameDraft: nameDraft, emailDraft: emailDraft, openNameModal: openNameModal, closeNameModal: closeNameModal, saveName: saveName,
+        profilePromptActive: profilePromptActive,
         contactModalOpen: contactModalOpen, contactDraft: contactDraft, contactSending: contactSending,
         openContactModal: openContactModal, closeContactModal: closeContactModal, sendContactMessage: sendContactMessage,
         leagueLimitRequestSending: leagueLimitRequestSending, leagueLimitRequestSent: leagueLimitRequestSent,
@@ -3715,15 +4162,22 @@
         dismissInstallBanner: dismissInstallBanner, closeIosInstallModal: closeIosInstallModal,
         activeTab: activeTab, standings: standings, hasZoneData: hasZoneData, jornadas: jornadas, selectedJornada: selectedJornada,
         scorers: scorers, scorersLoading: scorersLoading, scorerInitials: scorerInitials,
+        scorerTeamFilter: scorerTeamFilter, scorerFilterOpen: scorerFilterOpen, scorerTeams: scorerTeams,
+        filteredScorers: filteredScorers, scorerFilterEscudo: scorerFilterEscudo,
+        toggleScorerFilter: toggleScorerFilter, selectScorerTeamFilter: selectScorerTeamFilter,
         selectedCalJornada: selectedCalJornada,
+        calActiveTab: calActiveTab, favTeamChain: favTeamChain, othersByJornada: othersByJornada,
         currentMatches: currentMatches, resultsGroups: resultsGroups, calendarGroups: calendarGroups, formatDayHeader: formatDayHeader, selectLeague: selectLeague,
-        formatDate: formatDate, formatTime: formatTime, isPlayed: isPlayed, hasScore: hasScore,
+        formatDate: formatDate, formatDateOnly: formatDateOnly, formatTime: formatTime, isPlayed: isPlayed, hasScore: hasScore,
+        matchStateKey: matchStateKey, statusLabel: statusLabel,
+        isSuspended: matchSuspended, isAjornat: matchAjornat,
         escudoUrl: escudoUrl, badgeUrl: badgeUrl, pngBadgeUrl: pngBadgeUrl, initialsDataUri: initialsDataUri, teamBadgeColor: teamBadgeColor, teamFormFull: teamFormFull,
         modalType: modalType, modalLoading: modalLoading, modalData: modalData,
         closeModal: closeModal, openActa: openActa, openTeam: openTeam, openField: openField, fieldMapEmbedUrl: fieldMapEmbedUrl,
         actaRefreshing: actaRefreshing, refreshActa: refreshActa,
         startersOf: startersOf, substitutesOf: substitutesOf, actaTimeline: actaTimeline, eventIcon: eventIcon,
         actaLineupOpen: actaLineupOpen, toggleActaLineup: toggleActaLineup,
+        lineupDisplayMode: lineupDisplayMode, setLineupDisplayMode: setLineupDisplayMode,
         wdlLetter: wdlLetter
       };
     }

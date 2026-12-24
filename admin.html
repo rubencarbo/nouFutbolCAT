@@ -43,7 +43,7 @@
     0%, 100% { box-shadow: 0 0 0 0 rgba(229,72,77,.55); }
     50% { box-shadow: 0 0 0 6px rgba(229,72,77,0); }
   }
-  .messages-list { display: flex; flex-direction: column; gap: 8px; max-height: 56vh; overflow-y: auto; margin-top: 4px; }
+  .messages-list { display: flex; flex-direction: column; gap: 8px; max-height: 56vh; overflow-y: auto; margin-top: 4px; flex-shrink: 0; }
   .message-row { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; background: var(--bg-input); border: 1px solid transparent; cursor: pointer; }
   .message-row.unread { border-color: color-mix(in srgb, #E5484D 40%, transparent); background: color-mix(in srgb, #E5484D 8%, var(--bg-input)); }
   .message-row-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -96,7 +96,7 @@
   .stat-card--click:active { transform: scale(.98); }
 
   /* —— modal top usuaris —— */
-  .top-users-list { display: flex; flex-direction: column; gap: 8px; max-height: 56vh; overflow-y: auto; margin-top: 4px; }
+  .top-users-list { display: flex; flex-direction: column; gap: 8px; max-height: 56vh; overflow-y: auto; margin-top: 4px; flex-shrink: 0; }
   .top-user-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--bg-input); }
   .top-user-rank { font: 800 12px Inter, sans-serif; color: var(--muted3); width: 18px; flex-shrink: 0; }
   .top-user-info { flex: 1; min-width: 0; }
@@ -106,13 +106,45 @@
   .top-user-visits .l { display: block; font: 600 9.5px Inter, sans-serif; color: var(--muted3); text-transform: uppercase; letter-spacing: .04em; }
   .top-user-row--click { cursor: pointer; transition: border-color .15s ease, background .15s ease; border: 1px solid transparent; }
   .top-user-row--click:hover, .top-user-row--click:active { border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .top-user-teams { display: flex; align-items: center; gap: 5px; margin-top: 5px; flex-wrap: wrap; }
+  .top-user-teams .chip {
+    display: flex; align-items: center; gap: 4px; max-width: 150px;
+    padding: 2px 7px 2px 2px; border-radius: 999px; background: var(--bg-elevated); border: 1px solid var(--border);
+  }
+  .top-user-teams .chip img, .top-user-teams .chip .initials {
+    width: 15px; height: 15px; border-radius: 50%; object-fit: cover; flex-shrink: 0; background: var(--bg-input);
+  }
+  .top-user-teams .chip .initials { display: flex; align-items: center; justify-content: center; font: 700 7px Inter, sans-serif; color: var(--muted2); }
+  .top-user-teams .chip .tn { font: 600 10.5px Inter, sans-serif; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top-user-teams .more { font: 700 10px Inter, sans-serif; color: var(--muted3); margin-left: 1px; }
+  .top-user-teams .no-team { font: 500 10.5px Inter, sans-serif; color: var(--muted4); font-style: italic; }
+  .invite-register-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 14px; border-radius: 14px; margin: 2px 0 -6px;
+    background: color-mix(in srgb, var(--accent) 10%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  .invite-register-banner .text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .invite-register-banner .text strong { font: 700 12.5px Inter, sans-serif; color: var(--text); }
+  .invite-register-banner .text span { font: 500 11px Inter, sans-serif; color: var(--muted3); }
+  .invite-register-btn { height: 40px; padding: 0 14px; font-size: 11.5px; flex-shrink: 0; white-space: nowrap; }
+  .invite-register-btn:disabled { opacity: .6; }
   .user-sort-tabs { display: flex; gap: 4px; background: color-mix(in srgb, var(--text) 5%, transparent); border-radius: 12px; padding: 4px; margin: 8px 0 2px; }
   .user-sort-tabs button {
     flex: 1; padding: 8px 0; border-radius: 8px; text-align: center; cursor: pointer;
     font: 700 11px Inter, sans-serif; color: var(--muted2); transition: background .15s ease, color .15s ease;
   }
   .user-sort-tabs button.active { background: var(--bg-elevated); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
-  .user-visit-list { display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow-y: auto; margin-top: 4px; }
+  /* flex-shrink:0 es necesario: al ser hijo de .modal-dialog (otro flex
+     column con max-height:90vh + overflow-y:auto como red de seguridad),
+     cuando el contenido del modal supera esos 90vh el algoritmo de flexbox
+     reparte el encogimiento entre los hijos — y como este div YA tiene su
+     propio overflow-y:auto, su "min-height automático" para ese reparto es
+     0 (a diferencia de los hermanos sin overflow, cuyo mínimo es el alto de
+     su contenido), así que se queda con casi todo el encogimiento: el
+     listado quedaba aplastado a una franja minúscula en vez de respetar sus
+     40vh. Con flex-shrink:0 conserva su alto natural (topado por su propio
+     max-height) y es el modal entero el que hace scroll si no cabe. */
+  .user-visit-list { display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow-y: auto; margin-top: 4px; flex-shrink: 0; }
   .user-visit-row {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     padding: 9px 12px; border-radius: 10px; background: var(--bg-input);
@@ -732,6 +764,44 @@
         </div>
       </div>
 
+      <!-- ============ DIAGNÒSTIC: PROVEÏDOR DEL PROXY FCF (A/B) ============ -->
+      <div class="admin-section">
+        <div class="admin-section-head" @click="toggleSection('fcfProxy')">
+          <div class="admin-section-head-left"><h1>Diagnòstic: proveïdor del proxy FCF</h1></div>
+          <svg class="admin-section-chev" :class="{ open: sectionsOpen.fcfProxy }" width="16" height="16" viewBox="0 0 14 14" fill="none"><path d="M3.5 5.5 7 9l3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div class="admin-section-body" v-if="sectionsOpen.fcfProxy">
+          <p style="margin:-10px 0 16px;font:400 13px Inter, sans-serif;color:var(--muted2);max-width:60ch;line-height:1.5">Avui l'app fa servir el Worker de Cloudflare per parlar amb fcf.cat (funciona bé). Això és només per comprovar si la Cloud Function antiga encara queda bloquejada — <strong>l'interruptor es guarda al teu navegador, no a Firestore</strong>, així que mai afecta els altres usuaris: cadascú segueix amb Cloudflare passi el que passi aquí. Actívalo, obre l'app en aquest mateix navegador i mira l'historial de sota.</p>
+          <div class="milestone-row" style="margin-bottom:16px">
+            <div class="milestone-info">
+              <div class="name">Usar la Cloud Function antiga (prova)</div>
+              <div class="sub">{{ fcfProxyUseOld ? 'Actiu: ' + fcfProxyGcfUrl : 'Desactivat: fent servir Cloudflare (' + fcfProxyCfUrl + ')' }}</div>
+            </div>
+            <button type="button" class="toggle" :class="{ on: fcfProxyUseOld }" @click="toggleFcfProxyProvider()"><div class="knob"></div></button>
+          </div>
+          <div class="field-row" style="margin-bottom:10px">
+            <label>Historial de peticions ({{ fcfProxyLog.length }})</label>
+            <div style="display:flex;gap:8px">
+              <button type="button" class="btn btn-secondary" @click="refreshFcfProxyLog()">Refresca</button>
+              <button type="button" class="btn btn-secondary" @click="clearFcfProxyLog()">Buida</button>
+            </div>
+          </div>
+          <div v-if="!fcfProxyLog.length" class="stat-empty">Encara no hi ha cap petició registrada en aquest navegador.</div>
+          <div class="milestone-list" v-else>
+            <div class="milestone-row" v-for="(entry, idx) in fcfProxyLogSorted" :key="idx" :class="{ disabled: !entry.ok }">
+              <span class="milestone-icon">{{ entry.ok ? '✅' : '❌' }}</span>
+              <div class="milestone-info">
+                <div class="name">
+                  <span :style="{ color: entry.provider === 'gcf' ? '#C0392B' : '#2E86C1', fontWeight: 700 }">{{ entry.provider === 'gcf' ? 'Cloud Function' : 'Cloudflare' }}</span>
+                  · {{ entry.path }}
+                </div>
+                <div class="sub">{{ new Date(entry.t).toLocaleTimeString('ca-ES') }} · {{ entry.ms }}ms{{ entry.retrying ? ' · reintentant…' : '' }}{{ entry.err ? ' · ' + entry.err : '' }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- ============ ESCUTS PENDENTS: equips sense escut a les ligues seguides ============ -->
       <!-- Secció sencera oculta mentre ESCUDO_SEARCH_FEATURE_ENABLED sigui false. -->
       <div class="admin-section" v-if="escudoSearchFeatureEnabled" id="pending-escudos-section">
@@ -835,6 +905,17 @@
             <div class="top-user-info">
               <div class="name">{{ u.name }}</div>
               <div class="sub">{{ u.sub }}</div>
+              <div class="top-user-teams" v-if="u.raw.favoritas && u.raw.favoritas.length">
+                <template v-if="u.favTeams.length">
+                  <span class="chip" v-for="(tm, ti) in u.favTeams.slice(0, 3)" :key="ti">
+                    <img v-if="tm.escudo" :src="tm.escudo" :alt="tm.name" onerror="this.style.display='none'" />
+                    <span v-else class="initials">{{ tm.name.slice(0, 2).toUpperCase() }}</span>
+                    <span class="tn">{{ tm.name }}</span>
+                  </span>
+                  <span class="more" v-if="u.favTeams.length > 3">+{{ u.favTeams.length - 3 }}</span>
+                </template>
+                <span class="no-team" v-else>Sense equip preferit triat</span>
+              </div>
             </div>
             <div class="top-user-visits">
               <span class="l">{{ userSortBy === 'today' ? 'Avui' : (userSortBy === 'week' ? '7 dies' : 'Visites') }}</span>
@@ -857,6 +938,18 @@
         <div class="modal-dialog-title">
           <strong>{{ selectedUser.name }}</strong>
           <span>{{ selectedUser.email || selectedUser.id }}</span>
+        </div>
+        <div class="invite-register-banner" v-if="isUnregisteredUser(selectedUser)">
+          <div class="text">
+            <strong>Encara no s'ha registrat</strong>
+            <span>Convida'l amablement a deixar el seu nom i email.</span>
+          </div>
+          <button type="button" class="btn btn-primary invite-register-btn"
+            :disabled="invitingUser || selectedUser.raw.adminInvitePending"
+            @click="sendRegisterInvite(selectedUser)">
+            <span v-if="invitingUser" class="btn-spinner"></span>
+            {{ selectedUser.raw.adminInvitePending ? 'Invitació enviada' : 'Convidar a registrar-se' }}
+          </button>
         </div>
         <div class="stat-grid" style="grid-template-columns:repeat(3,1fr)">
           <div class="stat-card"><span class="v">{{ selectedUser.visits }}</span><span class="l">Visites totals</span></div>
@@ -1221,6 +1314,14 @@
             deleteUser: function (id) {
               return dbMod.deleteDoc(dbMod.doc(db, "users", id));
             },
+            // Marca users/{id}.adminInvitePending = true — app.js lo
+            // comprueba en el próximo arranque de ESE usuario (ver
+            // checkAdminInviteThenMaybePrompt en app.js) y, si sigue sin
+            // nombre/email, le ofrece el mismo modal de perfil que la
+            // invitación automática por visitas, y borra la marca.
+            inviteUser: function (id) {
+              return dbMod.setDoc(dbMod.doc(db, "users", id), { adminInvitePending: true }, { merge: true });
+            },
             listLeagues: function () {
               return dbMod.getDocs(dbMod.collection(db, "leagues")).then(function (qs) {
                 var out = [];
@@ -1358,12 +1459,13 @@
       // que ya pasa con THEMES/FONT_FAMILIES. Si se añade o cambia un logro
       // aquí hay que replicarlo en app.js (y viceversa).
       var MILESTONES = [
-        { id: "streak_3", type: "streak", threshold: 3, kind: "tagStyle", value: "numbers", icon: "🔥" },
-        { id: "streak_6", type: "streak", threshold: 6, kind: "theme", value: "petroleo", icon: "🔥" },
-        { id: "streak_10", type: "streak", threshold: 10, kind: "fabStyle", value: "tint", icon: "🔥" },
-        { id: "visits_10", type: "visits", threshold: 10, kind: "tagStyle", value: "symbols", icon: "⚽" },
-        { id: "visits_25", type: "visits", threshold: 25, kind: "theme", value: "vino", icon: "⚽" },
-        { id: "visits_50", type: "visits", threshold: 50, kind: "theme", value: "rosa", icon: "🏆" }
+        { id: "streak_3", type: "streak", threshold: 3, kind: "fabStyle", value: "glass", icon: "🔥" },
+        { id: "streak_8", type: "streak", threshold: 8, kind: "fabStyle", value: "tint", icon: "🔥" },
+        { id: "visits_8", type: "visits", threshold: 8, kind: "theme", value: "indigo", icon: "⚽" },
+        { id: "visits_18", type: "visits", threshold: 18, kind: "theme", value: "terracota", icon: "⚽" },
+        { id: "visits_30", type: "visits", threshold: 30, kind: "theme", value: "petroleo", icon: "⚽" },
+        { id: "visits_45", type: "visits", threshold: 45, kind: "theme", value: "vino", icon: "⚽" },
+        { id: "visits_65", type: "visits", threshold: 65, kind: "theme", value: "rosa", icon: "🏆" }
       ];
       var TAG_LABELS = { letters: "Lletres", numbers: "Números", symbols: "Símbols" };
       var FAB_LABELS = { glass: "Vidre esmerilat", water: "Aigua en moviment", tint: "Desenfocament amb tint" };
@@ -1633,8 +1735,37 @@
           // Cada sección del panel es un desplegable independiente, cerrado
           // por defecto — con tantas secciones, tenerlas todas abiertas a la
           // vez hacía la pantalla muy larga y difícil de escanear de un vistazo.
-          var sectionsOpen = Vue.reactive({ messages: false, stats: false, themes: false, loyalty: false, defaults: false, escudos: false, clubShare: false });
+          var sectionsOpen = Vue.reactive({ messages: false, stats: false, themes: false, loyalty: false, defaults: false, escudos: false, clubShare: false, fcfProxy: false });
           function toggleSection(id) { sectionsOpen[id] = !sectionsOpen[id]; }
+
+          /** Interruptor A/B del proxy FCF (ver comentario junto a
+           *  FCF_PROXY_PROVIDER_KEY en app.js): guardat a localStorage, mai a
+           *  Firestore, perquè provar la Cloud Function antiga des d'aquí no
+           *  afecti mai als usuaris reals — cadascú el té desactivat al seu
+           *  propi navegador tret que algú l'activi expressament en el seu. */
+          var FCF_PROXY_PROVIDER_KEY = "newfutbolcat_fcf_proxy_provider";
+          var FCF_PROXY_LOG_KEY = "newfutbolcat_fcf_proxy_log";
+          var fcfProxyCfUrl = "https://noufutbolcat.esotericapp.workers.dev/";
+          var fcfProxyGcfUrl = "https://europe-west1-noufutbolcat.cloudfunctions.net/fcfProxy";
+          var fcfProxyUseOld = Vue.ref((function () {
+            try { return localStorage.getItem(FCF_PROXY_PROVIDER_KEY) === "gcf"; } catch (e) { return false; }
+          })());
+          function toggleFcfProxyProvider() {
+            fcfProxyUseOld.value = !fcfProxyUseOld.value;
+            try { localStorage.setItem(FCF_PROXY_PROVIDER_KEY, fcfProxyUseOld.value ? "gcf" : "cf"); } catch (e) {}
+          }
+          var fcfProxyLog = Vue.ref([]);
+          function refreshFcfProxyLog() {
+            try { fcfProxyLog.value = JSON.parse(localStorage.getItem(FCF_PROXY_LOG_KEY) || "[]"); } catch (e) { fcfProxyLog.value = []; }
+          }
+          function clearFcfProxyLog() {
+            try { localStorage.removeItem(FCF_PROXY_LOG_KEY); } catch (e) {}
+            fcfProxyLog.value = [];
+          }
+          var fcfProxyLogSorted = Vue.computed(function () {
+            return fcfProxyLog.value.slice().reverse();
+          });
+          refreshFcfProxyLog();
 
           var appThemeId = Vue.ref(FACTORY_DEFAULTS.themeId);
           var appMode = Vue.ref(FACTORY_DEFAULTS.mode);
@@ -1787,6 +1918,57 @@
             if (unlockCount) subParts.push(unlockCount + (unlockCount === 1 ? " logro" : " logros"));
             return { name: name, sub: subParts.join(" · ") };
           }
+          // favTeamEscudo no llega siempre en el mismo formato: unas rutas de
+          // app.js ya guardan la URL absoluta resuelta y otras guardan solo
+          // el nombre de archivo relativo a ESCUDO_BASE (ver escudoUrl() en
+          // app.js, que hace exactamente esto mismo) — usar el valor crudo
+          // tal cual en <img src> es justo lo que dejaba sin mostrar parte
+          // de los escudos.
+          var ESCUDO_BASE = "https://files.fcf.cat/escudos/clubes/escudos/";
+          function favEscudoUrl(filename) {
+            if (!filename) return "";
+            if (/^https?:\/\//i.test(filename)) return filename;
+            return ESCUDO_BASE + filename;
+          }
+          // Equips preferits (un per lliga, dins de favoritas[].favTeam/
+          // favTeamEscudo — ver comentario en collectLocalData de
+          // firestore-sync.js), sense duplicats, per mostrar-los amb escut
+          // i nom al costat a la llista d'Usuaris.
+          function userFavTeams(u) {
+            var favoritas = (u && u.favoritas) || [];
+            var seen = {}, out = [];
+            favoritas.forEach(function (f) {
+              if (!f || !f.favTeam) return;
+              var key = f.favTeam.toLowerCase();
+              if (seen[key]) return;
+              seen[key] = true;
+              out.push({ name: f.favTeam, escudo: favEscudoUrl(f.favTeamEscudo) });
+            });
+            return out;
+          }
+          // "No registrat": ha fet servir l'app de veritat (per això té
+          // document a users/, a diferència dels fantasma de isGhostUser)
+          // però encara no ha deixat ni nom ni email — el públic objectiu
+          // del botó "Convidar a registrar-se".
+          function isUnregisteredUser(u) {
+            var p = (u && u.raw && u.raw.profile) || {};
+            return !p.email && !p.userName;
+          }
+          var invitingUser = Vue.ref(false);
+          function sendRegisterInvite(u) {
+            if (!u || !u.raw || invitingUser.value) return;
+            invitingUser.value = true;
+            whenAdminDbReady(function (db) {
+              if (!db) { invitingUser.value = false; toast("No s'ha pogut connectar amb Firestore"); return; }
+              db.inviteUser(u.id)
+                .then(function () {
+                  u.raw.adminInvitePending = true;
+                  toast("Invitació enviada — la veurà la pròxima vegada que obri l'app");
+                })
+                .catch(function () { toast("No s'ha pogut enviar la invitació"); })
+                .then(function () { invitingUser.value = false; });
+            });
+          }
           function loadStats() {
             statsLoading.value = true;
             whenAdminDbReady(function (db) {
@@ -1835,6 +2017,7 @@
                       visits: (u && u.visits) || 0,
                       visitsToday: daily[todayKey] || 0,
                       visitsWeek: visitsWeek,
+                      favTeams: userFavTeams(u),
                       raw: u
                     };
                   });
@@ -2580,6 +2763,7 @@
             selectedUser: selectedUser, userDetailModalOpen: userDetailModalOpen,
             userDetailVisits: userDetailVisits, userDetailDays: userDetailDays,
             openUserDetail: openUserDetail, closeUserDetail: closeUserDetail,
+            isUnregisteredUser: isUnregisteredUser, invitingUser: invitingUser, sendRegisterInvite: sendRegisterInvite,
             ghostUsers: ghostUsers, ghostUsersModalOpen: ghostUsersModalOpen, ghostUsersDeleting: ghostUsersDeleting,
             openGhostUsersModal: openGhostUsersModal, closeGhostUsersModal: closeGhostUsersModal,
             deleteGhostUser: deleteGhostUser, deleteAllGhostUsers: deleteAllGhostUsers,
@@ -2589,6 +2773,10 @@
             markMessageRead: markMessageRead, messageDate: messageDate,
             conversations: conversations, openConversationKey: openConversationKey, toggleConversation: toggleConversation,
             sectionsOpen: sectionsOpen, toggleSection: toggleSection,
+            fcfProxyUseOld: fcfProxyUseOld, toggleFcfProxyProvider: toggleFcfProxyProvider,
+            fcfProxyCfUrl: fcfProxyCfUrl, fcfProxyGcfUrl: fcfProxyGcfUrl,
+            fcfProxyLog: fcfProxyLog, fcfProxyLogSorted: fcfProxyLogSorted,
+            refreshFcfProxyLog: refreshFcfProxyLog, clearFcfProxyLog: clearFcfProxyLog,
             escudoSearchFeatureEnabled: ESCUDO_SEARCH_FEATURE_ENABLED,
             pendingEscudosLoading: pendingEscudosLoading, pendingEscudos: pendingEscudos, pendingScanError: pendingScanError,
             pendingScanErrorMessage: pendingScanErrorMessage, pendingLeaguesCount: pendingLeaguesCount,

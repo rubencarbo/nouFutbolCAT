@@ -17,9 +17,10 @@
   --live: #C75B52;      /* en vivo / descenso — rojo atenuado */
   --warn: #C6903F;      /* europa / aplazado — ámbar atenuado */
   --win: #3FA968;       /* victòria — verd fijo, igual que --live/--warn: no depende del tema de acento */
-  --gold: #C9A227;
-  --silver: #9CA3AF;
-  --bronze: #B07C4F;
+  --gold: #E3C04A;
+  --silver: #C9CFD6;
+  --bronze: #D19A68;
+  --away: #5E82BE;      /* partit fora de casa — blau fixe, igual d'independent del tema que --win/--warn/--live */
 
   --r-chip: 9px;
   --r-control: 12px;
@@ -638,7 +639,18 @@ a { color: var(--accent); text-decoration: none; }
 }
 .standing-badge img { width: 42px; height: 42px; object-fit: contain; }
 .standing-name-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
-.standing-name { font: 500 calc(13.5px * var(--font-scale)) var(--font-family); color: var(--text); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Dos líneas bien juntas en vez de una sola truncada con "…" — así se lee
+   el nombre completo del equipo incluso cuando es largo, en vez de perder
+   la mitad por el camino (petición explícita, con una captura de la propia
+   web de la FCF como referencia de cómo deben verse las dos líneas). Si
+   aun así un nombre no cupiera en dos líneas, line-clamp sigue recortando
+   con "…" en la segunda — nunca desborda la fila ni empuja el resto de
+   columnas. */
+.standing-name {
+  font: 500 calc(12.5px * var(--font-scale)) var(--font-family); color: var(--text); cursor: pointer;
+  line-height: 1.2;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-clamp: 2; overflow: hidden;
+}
 /* Últims partits en miniatura: mismo dato que las píldoras G/E/P del
    equipo favorito (teamFormFull), pero como puntitos de color para caber
    en una fila de tabla — verde=ganado, ámbar=empatado, rojo=perdido. */
@@ -860,8 +872,8 @@ a { color: var(--accent); text-decoration: none; }
    escudo de fondo activo, un fondo casi transparente aquí dejaba el
    contenido ilegible encima del escudo. */
 .fav-hero {
-  border-radius: 18px; background: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated)); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
-  padding: 14px; margin: 6px 0 12px;
+  position: relative; overflow: hidden; border-radius: 18px; background: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated)); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  padding: 14px 14px 14px 17px; margin: 6px 0 12px;
 }
 .fav-hero-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .fav-hero-top .tag { font: 600 calc(9.5px * var(--font-scale)) var(--font-family); color: var(--accent); letter-spacing: .9px; text-transform: uppercase; }
@@ -870,7 +882,7 @@ a { color: var(--accent); text-decoration: none; }
 .fav-hero-side { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 9px; min-width: 0; }
 /* Misma "aura de color" que .match-team-badge (ver comentario ahí), pero
    bastante más grande — esta es la tarjeta más destacada de Resultats. */
-.fav-hero-badge { width: 72px; height: 72px; position: relative; }
+.fav-hero-badge { width: 72px; height: 72px; position: relative; cursor: pointer; }
 .fav-hero-badge::before {
   content: ""; position: absolute; inset: -28%; border-radius: 50%; z-index: 0;
   background: radial-gradient(circle, var(--tc, var(--accent)) 0%, transparent 70%); opacity: .45; filter: blur(4px);
@@ -879,8 +891,7 @@ a { color: var(--accent); text-decoration: none; }
 .fav-hero-side span.name { font: 600 calc(12.5px * var(--font-scale)) var(--font-family); color: var(--text); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .fav-hero-score { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0 6px; }
 .fav-hero-score .num { font: 800 calc(34px * var(--font-scale)) var(--font-family); color: var(--text); letter-spacing: -1px; font-variant-numeric: tabular-nums; }
-.fav-hero-score .st { font: 600 calc(9.5px * var(--font-scale)) var(--font-family); color: var(--muted2); letter-spacing: .7px; }
-.fav-hero-score .date { font: 500 calc(9px * var(--font-scale)) var(--font-family); color: var(--muted3); text-transform: capitalize; text-align: center; }
+.fav-hero-score .date { font: 700 calc(12.5px * var(--font-scale)) var(--font-family); color: var(--text2); text-transform: capitalize; text-align: center; letter-spacing: -.1px; }
 /* Tu equipo favorito descansa esta jornada — misma tarjeta que .fav-hero
    pero apagada, sin marcador ni "vs" contra un "Descans" que no es un
    equipo real (ver isByeMatch()/byeTeam() en app.js). */
@@ -895,15 +906,140 @@ a { color: var(--accent); text-decoration: none; }
 .results-head span:last-child { font: 500 calc(11px * var(--font-scale)) var(--font-family); color: var(--muted4); }
 
 .match-list { display: flex; flex-direction: column; gap: 10px; }
+/* .match-row ya no lleva el padding/flex directamente — lo lleva su hijo
+   .match-row-body — para poder meter la franja/cinta de estado como
+   hermanos ANTES, a todo lo ancho, igual que .cal-fav-ribbon ya hacía en
+   Calendari (ver comentario ahí). */
 .match-row {
-  display: flex; align-items: center; gap: 12px; padding: 14px; cursor: pointer;
-  border-radius: 16px; background: var(--bg-elevated); border: 1px solid var(--border);
-  transition: background .15s ease;
+  position: relative; cursor: pointer; border-radius: 16px; background: var(--bg-elevated); border: 1px solid var(--border);
+  overflow: hidden; transition: background .15s ease;
 }
 .match-row:active { background: color-mix(in srgb, var(--text) 4%, transparent); }
-.match-status { width: 46px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.match-status .st { font: 700 calc(11.5px * var(--font-scale)) var(--font-family); color: var(--text3); letter-spacing: .3px; }
-.match-status .sub { font: 400 calc(9.5px * var(--font-scale)) var(--font-family); color: var(--muted4); }
+.match-row-body { display: flex; align-items: center; gap: 12px; padding: 14px 14px 14px 17px; }
+.match-status { width: 54px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 7px; }
+
+/* ============ Indicador d'estat del partit ============
+   Franja de color al cantell esquerre de la card + icona pròpia per estat
+   (programat/en directe/final/suspès, ver matchStateKey() a app.js) — es
+   llegeix d'una ullada sense arribar a llegir el text, mateix llenguatge a
+   Resultats, Calendari i la targeta destacada del propi equip (.fav-hero).
+   El suspès, a més, es marca amb una cinta diagonal que travessa tota la
+   card (.diagonal-ribbon) — per això aquests 3 contenidors necessiten
+   position:relative + overflow:hidden: perquè la cinta, girada amb
+   transform:rotate(), es retalli net a la vora arrodonida de la card en
+   comptes de sortir-se'n en diagonal pels cantells.
+   La icona fa servir vora + fons tenyit + ombra (en comptes d'un simple
+   cercle de color pla) perquè es noti com un "distintiu" amb cos, al mateix
+   llenguatge que l'aura de color dels escuts (.match-team-badge::before) —
+   i "en directe" té un anell que es va expandint i esvaint, el gest clàssic
+   d'un indicador en directe, en comptes de només parpellejar l'opacitat. */
+.status-stripe { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; z-index: 1; }
+.status-stripe.suspended, .status-stripe.postponed { width: 6px; }
+.status-stripe.scheduled { background: var(--border); }
+.status-stripe.live { background: var(--live); }
+.status-stripe.final { background: var(--accent); }
+.status-stripe.suspended { background: var(--live); }
+.status-stripe.postponed { background: var(--warn); }
+
+.status-icon {
+  width: 29px; height: 29px; border-radius: 50%; position: relative;
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  background: var(--bg-elevated); border: 1.5px solid var(--border);
+  box-shadow: 0 2px 7px rgba(0,0,0,.2);
+}
+.status-icon svg { position: relative; z-index: 1; width: 13px; height: 13px; }
+.status-icon.scheduled { color: var(--muted2); }
+.status-icon.live {
+  color: var(--live); border-color: color-mix(in srgb, var(--live) 55%, var(--border));
+  background: color-mix(in srgb, var(--live) 16%, var(--bg-elevated));
+}
+.status-icon.final {
+  color: var(--accent-hover); border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-elevated));
+}
+.status-icon.suspended {
+  color: #fff; border-color: transparent; background: var(--live);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--live) 50%, transparent);
+}
+.status-icon.postponed {
+  color: #fff; border-color: transparent; background: var(--warn);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--warn) 50%, transparent);
+}
+.status-icon.live::after {
+  content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 1.5px solid var(--live);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .status-icon.live::after { animation: status-ring 1.7s cubic-bezier(.2,.6,.4,1) infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .status-icon.live::after { opacity: .5; }
+}
+@keyframes status-ring { 0% { transform: scale(.82); opacity: .65; } 100% { transform: scale(1.4); opacity: 0; } }
+
+.status-sub { font: 700 calc(10px * var(--font-scale)) var(--font-family); letter-spacing: .3px; text-align: center; color: var(--muted2); }
+.status-sub.scheduled { font-weight: 700; font-size: calc(11.5px * var(--font-scale)); color: var(--text3); font-variant-numeric: tabular-nums; }
+.status-sub.live { color: var(--live); }
+.status-sub.final { color: var(--muted2); }
+.status-sub.suspended { color: var(--live); font-weight: 800; }
+.status-sub.postponed { color: var(--warn); font-weight: 800; }
+
+/* La cinta és semitransparent (color-mix amb el fons, no un vermell sòlid)
+   perquè es llegeixi com una marca superposada sobre la card, no com una
+   peça més del disseny — ver petició explícita de "hazla un poco mas
+   transparente" sobre la primera versió, que era sòlida. */
+.diagonal-ribbon {
+  position: absolute; left: -16px; right: -16px; top: 50%; transform: translateY(-50%) rotate(-7deg);
+  background: color-mix(in srgb, var(--live) 62%, transparent);
+  color: #fff; text-align: center; padding: 6px 0;
+  font: 800 calc(11px * var(--font-scale)) var(--font-family); letter-spacing: 1.6px; text-transform: uppercase;
+  z-index: 2; pointer-events: none;
+  text-shadow: 0 1px 3px rgba(0,0,0,.4);
+}
+.diagonal-ribbon.postponed { background: color-mix(in srgb, var(--warn) 62%, transparent); }
+
+/* Partit EN DIRECTE: insígnia fixa a la cantonada (ESTADO:"6", confirmat
+   amb dades reals) — verda (var(--win), no var(--live), que a l'app ja
+   significa "vermell d'alerta": derrota/suspès/en directe genèric) perquè
+   es llegeixi com "actiu ara mateix" d'una ullada, amb un punt que batega
+   com un indicador de transmissió en directe real. */
+.live-badge {
+  position: absolute; top: 11px; right: 11px; z-index: 2; display: flex; align-items: center; gap: 6px;
+  padding: 4px 10px 4px 8px; border-radius: 999px; background: var(--win); color: #fff;
+  font: 800 calc(9.5px * var(--font-scale)) var(--font-family); letter-spacing: .6px; text-transform: uppercase;
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--win) 55%, transparent);
+}
+.live-badge .pulse-dot { width: 7px; height: 7px; border-radius: 50%; background: #fff; flex-shrink: 0; position: relative; }
+.live-badge .pulse-dot::after {
+  content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1.5px solid #fff; opacity: .85;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .live-badge .pulse-dot::after { animation: livePulse 1.4s cubic-bezier(.2,.6,.4,1) infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-badge .pulse-dot::after { opacity: .4; }
+}
+@keyframes livePulse { 0% { transform: scale(.7); opacity: .9; } 100% { transform: scale(2.3); opacity: 0; } }
+.match-row.suspended, .cal-match.suspended, .fav-hero.suspended {
+  border-color: color-mix(in srgb, var(--live) 45%, var(--border));
+}
+.match-row.postponed, .cal-match.postponed, .fav-hero.postponed {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+}
+.acta-score-num .st.suspended { color: var(--live); font-weight: 800; }
+.acta-score-num .st.postponed { color: var(--warn); font-weight: 800; }
+/* La banda de l'acta (modal de detall) es queda com una franja plena i
+   senzilla a dalt de tot — en un modal, amb vores pròpies i sense les
+   altres cards al voltant, una cinta diagonal no llegia tan net com a les
+   llistes. */
+.acta-suspended-banner {
+  display: flex; align-items: center; justify-content: flex-start; gap: 8px;
+  padding: 10px 14px; background: var(--live); border-radius: 12px; margin: 14px 0 -6px;
+}
+.acta-suspended-banner.postponed { background: var(--warn); }
+.acta-suspended-banner .dot { width: 7px; height: 7px; border-radius: 50%; background: #fff; flex-shrink: 0; }
+.acta-suspended-banner span:last-child {
+  font: 800 calc(12.5px * var(--font-scale)) var(--font-family); color: #fff; letter-spacing: 1.1px; text-transform: uppercase;
+}
 .match-divider { width: 1px; align-self: stretch; background: var(--border); flex-shrink: 0; }
 .match-teams { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 9px; }
 .match-team-line { display: flex; align-items: center; gap: 9px; }
@@ -915,7 +1051,7 @@ a { color: var(--accent); text-decoration: none; }
    color determinista que ya usa initialsDataUri para el caso sin escudo
    real, así que ambos casos quedan coherentes entre sí). */
 .match-team-badge {
-  width: 30px; height: 30px; flex-shrink: 0; cursor: pointer; position: relative;
+  width: 42px; height: 42px; flex-shrink: 0; cursor: pointer; position: relative;
 }
 .match-team-badge::before {
   content: ""; position: absolute; inset: -35%; border-radius: 50%; z-index: 0;
@@ -925,7 +1061,7 @@ a { color: var(--accent); text-decoration: none; }
 .match-team-name { flex: 1; min-width: 0; font: 500 calc(13.5px * var(--font-scale)) var(--font-family); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .match-team-score { font: 700 calc(15px * var(--font-scale)) var(--font-family); color: var(--text); font-variant-numeric: tabular-nums; }
 .match-venue {
-  margin-top: 10px; align-self: flex-start; display: inline-flex; align-items: center; gap: 5px;
+  margin-top: 10px; align-self: center; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   padding: 5px 10px; border-radius: 999px; background: color-mix(in srgb, var(--text) 5%, transparent); border: 1px solid var(--border);
   font: 500 calc(10.5px * var(--font-scale)) var(--font-family); color: var(--muted2); cursor: pointer;
 }
@@ -970,7 +1106,7 @@ a { color: var(--accent); text-decoration: none; }
 
 .cal-day-head { display: flex; align-items: center; gap: 9px; padding: 18px 2px 10px; }
 .cal-day-head .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
-.cal-day-head .lab { font: 700 calc(11px * var(--font-scale)) var(--font-family); color: var(--muted); letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; }
+.cal-day-head .lab { font: 700 calc(12.5px * var(--font-scale)) var(--font-family); color: var(--muted); letter-spacing: .8px; text-transform: uppercase; white-space: nowrap; }
 .cal-day-head .line { flex: 1; height: 1px; min-width: 12px; background: linear-gradient(to right, var(--border), transparent); }
 .cal-day-head .count {
   flex-shrink: 0; font: 700 calc(10px * var(--font-scale)) var(--font-family); color: var(--accent);
@@ -978,20 +1114,20 @@ a { color: var(--accent); text-decoration: none; }
   font-variant-numeric: tabular-nums;
 }
 
-.cal-match { border-radius: 16px; background: var(--bg-elevated); border: 1px solid var(--border); margin-bottom: 10px; overflow: hidden; }
+.cal-match { position: relative; border-radius: 16px; background: var(--bg-elevated); border: 1px solid var(--border); margin-bottom: 10px; overflow: hidden; }
 /* Fondo sólido: igual que en .fav-hero, para que no se lea encima del escudo. */
 .cal-match.fav { background: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated)); border-color: color-mix(in srgb, var(--accent) 45%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 7%, transparent), 0 10px 24px color-mix(in srgb, var(--accent) 6%, transparent); }
 .cal-fav-ribbon { display: flex; align-items: center; gap: 7px; padding: 9px 14px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .cal-fav-ribbon .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .cal-fav-ribbon span { font: 700 calc(9.5px * var(--font-scale)) var(--font-family); color: var(--accent); letter-spacing: 1px; text-transform: uppercase; }
-.cal-match-body { display: flex; align-items: center; gap: 14px; padding: 14px; }
-.cal-match-time { width: 52px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.cal-match-body { display: flex; align-items: center; gap: 14px; padding: 14px 14px 14px 17px; }
+.cal-match-time { width: 56px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; }
 .cal-match-time .time { font: 700 calc(15.5px * var(--font-scale)) var(--font-family); color: var(--text); font-variant-numeric: tabular-nums; }
 .cal-match-time .comp { font: 600 calc(8.5px * var(--font-scale)) var(--font-family); color: var(--muted2); letter-spacing: .5px; text-align: center; }
 .cal-match-teams { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .cal-match-team { display: flex; align-items: center; gap: 9px; cursor: pointer; }
 /* Misma "aura de color" que .match-team-badge (ver comentario ahí). */
-.cal-match-team .badge { width: 30px; height: 30px; flex-shrink: 0; position: relative; }
+.cal-match-team .badge { width: 42px; height: 42px; flex-shrink: 0; position: relative; }
 .cal-match-team .badge::before {
   content: ""; position: absolute; inset: -35%; border-radius: 50%; z-index: 0;
   background: radial-gradient(circle, var(--tc, var(--accent)) 0%, transparent 70%); opacity: .4; filter: blur(3px);
@@ -1017,49 +1153,117 @@ a { color: var(--accent); text-decoration: none; }
 .scorers-empty .ico { font-size: calc(26px * var(--font-scale)); margin-bottom: 12px; display: block; opacity: .6; }
 
 .scorers-list { display: flex; flex-direction: column; gap: 9px; }
+
+/* Selector de filtre per equip (header, top-right) — mateixos patrons
+   visuals que .league-chip/.league-select-panel/.league-select-row, amb
+   escut en comptes d'un punt de color quan hi ha un equip triat. */
+.scorer-filter-chip {
+  display: flex; align-items: center; gap: 5px; flex-shrink: 0; cursor: pointer;
+  padding: 6px 10px 6px 11px; border-radius: 999px; min-width: 32px; justify-content: center;
+  background: var(--bg-elevated); border: 1px solid var(--border); color: var(--muted2);
+  transition: background .18s ease, border-color .18s ease, transform .12s ease;
+}
+.scorer-filter-chip:active { transform: scale(.96); }
+.scorer-filter-chip.active { background: color-mix(in srgb, var(--accent) 11%, var(--bg-elevated)); border-color: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--accent); justify-content: flex-start; }
+.scorer-filter-chip.open { background: color-mix(in srgb, var(--accent) 20%, var(--bg-elevated)); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.scorer-filter-chip .chev { transition: transform .25s cubic-bezier(.4,0,.2,1); flex-shrink: 0; }
+.scorer-filter-chip.open .chev { transform: rotate(180deg); }
+.sfc-crest { width: 16px; height: 16px; border-radius: 50%; overflow: hidden; flex-shrink: 0; }
+.sfc-crest img { width: 100%; height: 100%; object-fit: contain; }
+.sf-ico { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; color: var(--muted2); flex-shrink: 0; }
+.sf-crest { width: 24px; height: 24px; border-radius: 50%; overflow: hidden; flex-shrink: 0; }
+.sf-crest img { width: 100%; height: 100%; object-fit: contain; }
+
+/* Separador "Resta de golejadors" entre el podi i la llista plana —
+   mateix llenguatge que .aj-group-head (Calendari), però amb línia als
+   dos costats de l'etiqueta perquè es noti com un tall net després del
+   bloc de podi, no com una continuació d'ell. */
+.scorers-section-label { display: flex; align-items: center; gap: 10px; padding: 20px 2px 11px; }
+.scorers-section-label .line { flex: 1; height: 1px; background: linear-gradient(to right, transparent, var(--border), transparent); }
+.scorers-section-label .lab { font: 800 calc(10.5px * var(--font-scale)) var(--font-family); color: var(--muted3); letter-spacing: .5px; text-transform: uppercase; white-space: nowrap; }
+
+/* ---- Podi (1r/2n/3r): 3 columnes reals, no files — el 1r és el més alt
+   i queda al mig (order), 2n i 3r es noten clarament més baixos gràcies
+   al margin-top creixent sobre el mateix align-items:flex-end, com un
+   podi físic de veritat. Escut del CLUB (gran) en comptes del cercle
+   d'inicials del jugador. ---- */
+.scorer-podium { display: flex; align-items: flex-end; gap: 9px; margin: 2px 0 4px; }
+.scorer-pcard {
+  flex: 1; min-width: 0; text-align: center; border-radius: 20px; position: relative; overflow: hidden;
+  padding: 16px 7px 14px; border: 1.5px solid var(--border);
+}
+.scorer-pcard::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+  background: linear-gradient(135deg, rgba(255,255,255,.18) 0%, transparent 48%);
+}
+.scorer-pcard > * { position: relative; z-index: 1; }
+.scorer-pcard.gold { order: 2; }
+.scorer-pcard.silver { order: 1; margin-top: 22px; }
+.scorer-pcard.bronze { order: 3; margin-top: 38px; }
+
+.scorer-pcrest {
+  width: 58px; height: 58px; border-radius: 50%; margin: 0 auto 9px; overflow: hidden;
+  border: 2px solid rgba(255,255,255,.22); box-shadow: 0 8px 16px -4px rgba(0,0,0,.35);
+}
+.scorer-pcard.gold .scorer-pcrest { width: 82px; height: 82px; border-width: 2.5px; }
+.scorer-pcard.silver .scorer-pcrest { width: 62px; height: 62px; }
+.scorer-pcard.bronze .scorer-pcrest { width: 54px; height: 54px; }
+.scorer-pcrest img { width: 100%; height: 100%; object-fit: contain; background: var(--bg-input); }
+
+/* El rang es llegeix com una insígnia de fons sòlid + text fosc fix
+   (mai text tenyit del mateix metall que el fons, que és exactament el
+   que fallava: oro sobre fons tenyit d'oro es torna il·legible en
+   qualsevol tema clar). El NÚMERO de gols, el dato important de debò,
+   ja no es tenyeix mai — es queda sempre en var(--text), el color
+   d'alt contrast que l'app ja garanteix en els 2 modes i tots els
+   temes d'accent, en comptes de dependre del to del metall. */
+.scorer-prank {
+  display: inline-block; font: 800 calc(9px * var(--font-scale)) var(--font-family); letter-spacing: .4px; text-transform: uppercase;
+  padding: 2px 8px; border-radius: 999px; background: rgba(0,0,0,.2); color: rgba(0,0,0,.78); margin-bottom: 5px;
+}
+.scorer-pname { display: block; font: 700 calc(11.5px * var(--font-scale)) var(--font-family); color: var(--text); line-height: 1.25; word-break: break-word; }
+.scorer-pcard.gold .scorer-pname { font: 800 calc(13.5px * var(--font-scale)) var(--font-family); }
+.scorer-pteam { display: block; font: 500 calc(9.5px * var(--font-scale)) var(--font-family); color: var(--text3); margin-top: 3px; line-height: 1.2; word-break: break-word; }
+.scorer-pgoals { font: 800 calc(24px * var(--font-scale)) var(--font-family); margin-top: 7px; font-variant-numeric: tabular-nums; color: var(--text); }
+.scorer-pcard.gold .scorer-pgoals { font-size: calc(30px * var(--font-scale)); }
+.scorer-pcard.bronze .scorer-pgoals { font-size: calc(21px * var(--font-scale)); }
+
+.scorer-pcard.gold { background: color-mix(in srgb, var(--gold) 24%, var(--bg-elevated)); border-color: color-mix(in srgb, var(--gold) 65%, transparent); box-shadow: 0 14px 30px -12px color-mix(in srgb, var(--gold) 55%, transparent); }
+.scorer-pcard.gold .scorer-prank { background: var(--gold); }
+.scorer-pcard.silver { background: color-mix(in srgb, var(--silver) 20%, var(--bg-elevated)); border-color: color-mix(in srgb, var(--silver) 58%, transparent); box-shadow: 0 10px 22px -10px color-mix(in srgb, var(--silver) 50%, transparent); }
+.scorer-pcard.silver .scorer-prank { background: var(--silver); }
+.scorer-pcard.bronze { background: color-mix(in srgb, var(--bronze) 22%, var(--bg-elevated)); border-color: color-mix(in srgb, var(--bronze) 60%, transparent); box-shadow: 0 10px 22px -10px color-mix(in srgb, var(--bronze) 50%, transparent); }
+.scorer-pcard.bronze .scorer-prank { background: var(--bronze); }
+.scorer-pcard.self .scorer-pteam { color: var(--accent); font-weight: 700; }
+
+/* ---- Resta de golejadors: fila plana amb l'escut del club (gran, sense
+   el cercle d'inicials del jugador ni la insígnia petita duplicada que
+   hi havia abans). ---- */
 .scorer-row {
-  display: flex; align-items: center; gap: 13px; padding: 11px 14px;
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px;
   border-radius: 16px; background: var(--bg-elevated); border: 1px solid var(--border);
 }
-.scorer-rank { width: 24px; text-align: center; font: 700 calc(16px * var(--font-scale)) var(--font-family); color: var(--muted4); font-variant-numeric: tabular-nums; flex-shrink: 0; }
-.scorer-avatar {
-  width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0;
-  background: color-mix(in srgb, var(--text) 6%, transparent); border: 1.5px solid var(--border-strong);
-  display: flex; align-items: center; justify-content: center; font: 700 calc(13px * var(--font-scale)) var(--font-family); color: var(--text3);
+.scorer-rank { width: 20px; text-align: center; font: 700 calc(14px * var(--font-scale)) var(--font-family); color: var(--muted4); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.scorer-crest {
+  width: 46px; height: 46px; border-radius: 50%; flex-shrink: 0; overflow: hidden;
+  background: var(--bg-input); border: 1.5px solid var(--border-strong);
 }
-.scorer-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
-.scorer-name { font: 600 calc(13.5px * var(--font-scale)) var(--font-family); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.scorer-team { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.scorer-team-badge {
-  width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; overflow: hidden;
-  background: color-mix(in srgb, var(--text) 6%, transparent);
-  display: flex; align-items: center; justify-content: center; font-size: calc(8px * var(--font-scale));
-}
-.scorer-team-badge img { width: 100%; height: 100%; object-fit: contain; }
-.scorer-team span { font: 400 calc(11px * var(--font-scale)) var(--font-family); color: var(--muted2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scorer-crest img { width: 100%; height: 100%; object-fit: contain; }
+.scorer-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.scorer-name { font: 600 calc(13.5px * var(--font-scale)) var(--font-family); color: var(--text); line-height: 1.25; word-break: break-word; }
+.scorer-team { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.scorer-team span { font: 400 calc(11.5px * var(--font-scale)) var(--font-family); color: var(--muted2); }
 .scorer-pen { flex-shrink: 0; opacity: .8; }
+
+/* Marcador + barra de progrés relativa al màxim golejador (filteredScorers[0]) —
+   un toc "leaderboard" premium sense dades noves, tot derivat del mateix
+   array que ja tenim. */
+.scorer-goals-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; min-width: 42px; }
 .scorer-goals { display: flex; align-items: baseline; gap: 4px; flex-shrink: 0; }
 .scorer-goals .v { font: 700 calc(17px * var(--font-scale)) var(--font-family); color: var(--text); letter-spacing: -.3px; font-variant-numeric: tabular-nums; }
 .scorer-goals .l { font: 600 calc(10px * var(--font-scale)) var(--font-family); color: var(--muted4); }
-
-/* Podio: 1º/2º/3º con más tamaño y el metal correspondiente */
-.scorer-row.gold, .scorer-row.silver, .scorer-row.bronze { padding: 15px 14px; border-width: 1.5px; }
-.scorer-row.gold .scorer-rank, .scorer-row.silver .scorer-rank, .scorer-row.bronze .scorer-rank { font: 800 calc(22px * var(--font-scale)) var(--font-family); letter-spacing: -.5px; }
-.scorer-row.gold .scorer-avatar, .scorer-row.silver .scorer-avatar, .scorer-row.bronze .scorer-avatar { width: 46px; height: 46px; font-size: calc(15px * var(--font-scale)); }
-.scorer-row.gold .scorer-name, .scorer-row.silver .scorer-name, .scorer-row.bronze .scorer-name { font: 700 calc(15px * var(--font-scale)) var(--font-family); }
-.scorer-row.gold .scorer-goals .v, .scorer-row.silver .scorer-goals .v, .scorer-row.bronze .scorer-goals .v { font: 800 calc(22px * var(--font-scale)) var(--font-family); letter-spacing: -.5px; }
-
-.scorer-row.gold { background: color-mix(in srgb, var(--gold) 16%, var(--bg-elevated)); border-color: color-mix(in srgb, var(--gold) 65%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 12%, transparent); }
-.scorer-row.gold .scorer-rank, .scorer-row.gold .scorer-goals .v { color: var(--gold); }
-.scorer-row.gold .scorer-avatar { border-color: var(--gold); border-width: 2px; }
-
-.scorer-row.silver { background: color-mix(in srgb, var(--silver) 14%, var(--bg-elevated)); border-color: color-mix(in srgb, var(--silver) 58%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--silver) 10%, transparent); }
-.scorer-row.silver .scorer-rank, .scorer-row.silver .scorer-goals .v { color: var(--silver); }
-.scorer-row.silver .scorer-avatar { border-color: var(--silver); border-width: 2px; }
-
-.scorer-row.bronze { background: color-mix(in srgb, var(--bronze) 16%, var(--bg-elevated)); border-color: color-mix(in srgb, var(--bronze) 60%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bronze) 12%, transparent); }
-.scorer-row.bronze .scorer-rank, .scorer-row.bronze .scorer-goals .v { color: var(--bronze); }
-.scorer-row.bronze .scorer-avatar { border-color: var(--bronze); border-width: 2px; }
+.scorer-bar { width: 100%; height: 3px; border-radius: 999px; background: color-mix(in srgb, var(--text) 8%, transparent); overflow: hidden; }
+.scorer-bar .fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width .5s cubic-bezier(.2,.8,.2,1); }
 
 /* Jugador de tu equipo favorito: el nombre del equipo se destaca en el acento */
 .scorer-row.self .scorer-team span:first-of-type { color: var(--accent); font-weight: 600; }
@@ -1373,18 +1577,40 @@ a { color: var(--accent); text-decoration: none; }
 
 /* ===================== BOTONES ===================== */
 .btn-row { display: flex; gap: 10px; margin-top: 14px; }
-.btn { flex: 1; height: 48px; border-radius: var(--r-input); font: 700 calc(13.5px * var(--font-scale)) var(--font-family); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+/* Botones de modal (confirmar/cancelar, "logro desbloqueado", etc.): antes
+   .btn-secondary era solo un borde de 1px sin relleno, que al lado de un
+   .btn-primary sólido se veía deslucido y "fino" — ahora los dos tienen
+   cuerpo (relleno + sombra) y el mismo gesto táctil al pulsar
+   (transform:scale, el mismo lenguaje que .settings-action-btn/.leagues-
+   request-btn) en vez de ser dos tratamientos distintos. */
+.btn {
+  height: 50px; border-radius: var(--r-input); font: 800 calc(13.5px * var(--font-scale)) var(--font-family);
+  letter-spacing: .2px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  transition: transform .12s ease, background .15s ease, box-shadow .15s ease;
+}
+/* flex:1 solo tiene sentido para repartir ANCHO entre botones de una fila
+   (.btn-row, eje horizontal). Puesto en .btn de forma incondicional rompía
+   los botones sueltos dentro de un contenedor flex en COLUMNA (p. ej.
+   .reward-btn-row o .login-form): ahí el eje principal es vertical, así que
+   flex:1 fuerza flex-basis:0% y el navegador ignora la altura explícita
+   (50/56px) y la encoge al mínimo de contenido, mientras align-items:stretch
+   sigue estirando el ancho al 100% — el resultado es justo el botón
+   "alargado y muy estrecho" que se veía en Iniciar sessió y en el modal de
+   logro desbloqueado. */
+.btn-row .btn { flex: 1; }
 .btn:disabled { opacity: .45; cursor: default; }
-.btn-primary { background: var(--accent); color: var(--on-accent); box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 18%, transparent); }
-.btn-primary:active { background: var(--accent-hover); }
+.btn-primary { background: var(--accent); color: var(--on-accent); box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 32%, transparent); }
+.btn-primary:active { background: var(--accent-hover); transform: scale(.97); box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 28%, transparent); }
 .btn-primary:disabled { opacity: .4; cursor: default; box-shadow: none; }
-.btn-secondary { border: 1px solid var(--border-strong); color: var(--text2); }
-.btn-secondary:active { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.btn-secondary {
+  background: color-mix(in srgb, var(--text) 6%, transparent); border: 1.5px solid var(--border-strong); color: var(--text2);
+}
+.btn-secondary:active { background: color-mix(in srgb, var(--text) 11%, transparent); transform: scale(.97); }
 /* Acción destructiva (p. ej. "Eliminar" en el modal de confirmar liga):
    reutiliza --live (el mismo rojo atenuado de "en vivo"/descenso), ya
    presente en todos los temas, en vez de introducir un color nuevo. */
-.btn-danger { background: var(--live); color: #fff; }
-.btn-danger:active { background: color-mix(in srgb, var(--live) 82%, black); }
+.btn-danger { background: var(--live); color: #fff; box-shadow: 0 8px 22px color-mix(in srgb, var(--live) 32%, transparent); }
+.btn-danger:active { background: color-mix(in srgb, var(--live) 82%, black); transform: scale(.97); }
 
 /* ===================== EMPTY / LOADING ===================== */
 .empty-state { padding: 48px 20px; text-align: center; color: var(--muted2); font: 400 calc(13px * var(--font-scale)) var(--font-family); }
@@ -1480,20 +1706,102 @@ a { color: var(--accent); text-decoration: none; }
 .ev-player { flex: 1; min-width: 0; }
 .event-item.ev-goal .ev-player { font-weight: 700; color: var(--text); }
 .ev-icon.ev-ball { font-size: 1.2em; line-height: 1; }
-.lineup-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; margin-top: 8px; background: color-mix(in srgb, var(--text) 4%, transparent); border-radius: 10px; cursor: pointer; user-select: none; }
-.lineup-toggle-name { font: 700 calc(12.5px * var(--font-scale)) var(--font-family); color: var(--text); }
-.lineup-toggle svg.chev { transition: transform .22s ease; flex-shrink: 0; color: var(--muted); }
-.lineup-toggle.open svg.chev { transform: rotate(180deg); }
-.lineup-panel { padding: 10px 2px 2px; }
-.lineup-sub-label { display: block; font: 600 calc(9.5px * var(--font-scale)) var(--font-family); color: var(--muted3); letter-spacing: .7px; text-transform: uppercase; padding: 8px 0 6px; }
-.capita-badge { display: flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 calc(9.5px * var(--font-scale)) var(--font-family); flex-shrink: 0; }
+/* ===== Selector "Editorial / Columnes" davant de les alineacions ===== */
+.lineup-mode-switch { display: flex; gap: 6px; margin-bottom: 4px; }
+.lineup-mode-switch button {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
+  border: 1px solid var(--border); background: var(--bg-input); color: var(--muted2);
+  font: 700 calc(11px * var(--font-scale)) var(--font-family); padding: 8px 6px; border-radius: 11px; cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.lineup-mode-switch button.active { background: color-mix(in srgb, var(--accent) 16%, var(--bg-input)); border-color: var(--accent); color: var(--accent); }
 
-.stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 6px 0 14px; }
-.stat-box { background: color-mix(in srgb, var(--text) 4%, transparent); border-radius: var(--r-control); padding: 10px 6px; text-align: center; border: 1px solid var(--border); }
-.stat-box .n { font: 700 calc(15px * var(--font-scale)) var(--font-family); color: var(--text); font-variant-numeric: tabular-nums; }
-.stat-box .l { font: 500 calc(8.5px * var(--font-scale)) var(--font-family); color: var(--muted2); text-transform: uppercase; margin-top: 2px; letter-spacing: .4px; }
+/* ===== Boceto "Editorial": dorsal tipogràfic gran, acordió per equip ===== */
+.lineup-ed-toggle { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 14px 2px 8px; margin-top: 6px; border-bottom: 1px solid var(--border); cursor: pointer; user-select: none; }
+.lineup-ed-toggle .nm { font: 700 calc(14.5px * var(--font-scale)) var(--font-family); color: var(--text); letter-spacing: -.1px; }
+.lineup-ed-toggle svg.chev { transition: transform .22s ease; flex-shrink: 0; color: var(--muted); }
+.lineup-ed-toggle.open svg.chev { transform: rotate(180deg); }
+.lineup-ed-panel { padding: 2px 2px 6px; }
+.lineup-ed-row { display: flex; align-items: baseline; gap: 13px; padding: 8px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.lineup-ed-row:last-child { border-bottom: none; }
+.lineup-ed-num { font: 800 calc(22px * var(--font-scale)) var(--font-family); color: var(--muted3); width: 30px; flex-shrink: 0; font-variant-numeric: tabular-nums; letter-spacing: -.5px; }
+.lineup-ed-row.gk .lineup-ed-num { color: var(--warn); }
+.lineup-ed-nm { flex: 1; min-width: 0; font: 500 calc(12.5px * var(--font-scale)) var(--font-family); color: var(--text2); }
+.lineup-ed-nm .cap { font: 800 calc(9px * var(--font-scale)) var(--font-family); color: var(--accent-hover); margin-left: 5px; cursor: default; }
+.lineup-ed-gk { color: var(--warn); flex-shrink: 0; align-self: center; }
+.lineup-ed-sub-label { font: 700 calc(9.5px * var(--font-scale)) var(--font-family); text-transform: uppercase; letter-spacing: .7px; color: var(--muted3); padding: 11px 0 3px; }
+
+/* ===== Boceto "Columnes": els dos equips alhora, sense acordió ===== */
+.lineup-split-cols { display: flex; gap: 10px; margin-top: 6px; }
+.lineup-split-col { flex: 1; min-width: 0; }
+.lineup-split-head { display: flex; align-items: center; gap: 6px; margin-bottom: 9px; }
+.lineup-split-crest { width: 18px; height: 18px; flex-shrink: 0; }
+.lineup-split-crest img { width: 100%; height: 100%; object-fit: contain; }
+.lineup-split-head .nm { font: 700 calc(10.5px * var(--font-scale)) var(--font-family); color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lineup-split-row { display: flex; align-items: center; gap: 8px; padding: 6px 2px; }
+.lineup-split-circ {
+  width: 25px; height: 25px; border-radius: 50%; background: var(--bg-input); border: 1.5px solid var(--border-strong);
+  color: var(--text2); font: 800 calc(9.5px * var(--font-scale)) var(--font-family); display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0; position: relative; font-variant-numeric: tabular-nums;
+}
+.lineup-split-circ.sub { opacity: .75; border-style: dashed; }
+.lineup-split-row.gk .lineup-split-circ { border-color: var(--warn); color: var(--warn); }
+.lineup-split-circ .cdot {
+  position: absolute; top: -3px; right: -3px; width: 11px; height: 11px; border-radius: 50%; background: var(--accent);
+  border: 1.5px solid var(--bg-elevated); display: flex; align-items: center; justify-content: center;
+  font: 800 6.5px var(--font-family); color: #fff; cursor: default;
+}
+.lineup-split-row .nm { font: 500 calc(11px * var(--font-scale)) var(--font-family); color: var(--text2); line-height: 1.2; }
+.lineup-split-sub-label { font: 700 calc(9px * var(--font-scale)) var(--font-family); text-transform: uppercase; letter-spacing: .5px; color: var(--muted3); padding: 8px 0 3px; }
+.lineup-split-divider { width: 1px; align-self: stretch; background: var(--border); flex-shrink: 0; }
+
+/* ===================== Fitxa de l'equip (modal) ===================== */
+/* Rediseny "Compacte Premium" triat d'entre 5 bocetos — escut gran amb
+   halo del color de l'equip, barra de punts/jugats/diferència, i
+   guanyats/empats/perduts com a 3 mini-targetes tenyides (abans un text
+   "7-3-2" ambigu dins la barra). Gols a favor/en contra reben el mateix
+   tractament de targeta, en un segon grup neutre, en comptes d'una altra
+   parella "X-Y" juxtaposada. */
+.tf-head { display: flex; flex-direction: column; align-items: center; gap: 11px; margin-bottom: 18px; }
+.tf-crest {
+  width: 76px; height: 76px; border-radius: 50%; position: relative;
+  background: var(--bg-input); display: flex; align-items: center; justify-content: center; padding: 10px;
+}
+.tf-crest::before {
+  content: ""; position: absolute; inset: -10%; border-radius: 50%; z-index: 0;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 24%, transparent) 0%, transparent 72%);
+}
+.tf-crest img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 4px 8px rgba(0,0,0,.3)); }
+.tf-name { font: 700 calc(16px * var(--font-scale)) var(--font-family); color: var(--text); text-align: center; }
+
+.tf-bar { display: flex; align-items: center; background: var(--bg-input); border-radius: 16px; padding: 13px 6px; margin-bottom: 10px; }
+.tf-bar .it { flex: 1; text-align: center; }
+.tf-bar .v { font: 800 calc(18px * var(--font-scale)) var(--font-family); font-variant-numeric: tabular-nums; }
+.tf-bar .v.accent { color: var(--accent-hover); }
+.tf-bar .v.pos { color: var(--win); } .tf-bar .v.neg { color: var(--live); }
+.tf-bar .l { font: 600 calc(8px * var(--font-scale)) var(--font-family); color: var(--muted3); text-transform: uppercase; margin-top: 2px; letter-spacing: .3px; }
+.tf-bar .div { width: 1px; align-self: stretch; background: var(--border); }
+
+.tf-wdl, .tf-gfgc { display: flex; gap: 8px; margin-bottom: 10px; }
+.tf-gfgc { margin-bottom: 18px; }
+.tf-wdl .it, .tf-gfgc .it { flex: 1; text-align: center; border-radius: 14px; padding: 10px 4px; background: var(--bg-input); }
+.tf-wdl .v, .tf-gfgc .v { display: block; font: 800 calc(16px * var(--font-scale)) var(--font-family); font-variant-numeric: tabular-nums; }
+.tf-wdl .l, .tf-gfgc .l { display: block; font: 600 calc(7.5px * var(--font-scale)) var(--font-family); text-transform: uppercase; letter-spacing: .3px; margin-top: 2px; color: var(--muted3); }
+.tf-wdl .it.w { background: color-mix(in srgb, var(--win) 16%, var(--bg-input)); }
+.tf-wdl .it.w .v { color: var(--win); }
+.tf-wdl .it.e { background: color-mix(in srgb, var(--warn) 16%, var(--bg-input)); }
+.tf-wdl .it.e .v { color: var(--warn); }
+.tf-wdl .it.p { background: color-mix(in srgb, var(--live) 16%, var(--bg-input)); }
+.tf-wdl .it.p .v { color: var(--live); }
 
 .form-list-item { display: flex; flex-direction: column; gap: 5px; padding: 11px 12px; border-radius: var(--r-input); background: color-mix(in srgb, var(--text) 4%, transparent); border: 1px solid var(--border); cursor: pointer; margin-bottom: 8px; }
+/* Tono por resultado (W/D/L, misma r que .form-chip/.badge-wdl): borde
+   izquierdo de acento + fondo ligeramente teñido, para distinguir de un
+   vistazo si ese partido se ganó, empató o perdió, sin tener que leer el
+   marcador. */
+.form-list-item.W { background: color-mix(in srgb, var(--accent) 7%, transparent); border-left: 3px solid var(--accent); }
+.form-list-item.D { background: color-mix(in srgb, var(--warn) 9%, transparent); border-left: 3px solid var(--warn); }
+.form-list-item.L { background: color-mix(in srgb, var(--live) 7%, transparent); border-left: 3px solid var(--live); }
 .form-list-item:active { border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .form-list-item .jl { font: 700 calc(10px * var(--font-scale)) var(--font-family); color: var(--muted2); text-transform: uppercase; letter-spacing: .05em; }
 .form-list-item .row { display: flex; align-items: center; gap: 10px; font: 500 calc(13px * var(--font-scale)) var(--font-family); color: var(--text2); }
@@ -1765,3 +2073,180 @@ a { color: var(--accent); text-decoration: none; }
 .pop-enter-active { transition: opacity .16s ease, transform .16s cubic-bezier(.2,.8,.2,1); }
 .pop-leave-active { transition: opacity .12s ease, transform .12s ease; }
 .pop-enter-from, .pop-leave-to { opacity: 0; transform: translateY(-6px) scale(.97); }
+
+/* ===================== CALENDARI: "Els meus partits" / "Resta d'equips" =====================
+   Dos pestañas dentro de la pantalla de Calendari: una cadena vertical con
+   TODA la temporada del equipo favorito (.chain-*), y una lista agrupada por
+   jornada+día con el resto de enfrentamientos de la liga (.aj-*). Mismo
+   lenguaje visual que el resto de la app (status-stripe, badges, etc.), pero
+   con el mínimo detalle por partido para poder ver la temporada entera de
+   un vistazo. */
+
+/* —— Pestañas con píldora deslizante, mismo lenguaje que .tabbar--pill —— */
+.cal-tabs { position: relative; z-index: 1; display: flex; background: color-mix(in srgb, var(--text) 6%, transparent); border-radius: 15px; padding: 4px; margin-top: 16px; }
+.cal-tabs-indicator {
+  position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px);
+  background: var(--accent); border-radius: 11px; box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 40%, transparent);
+  transition: transform .32s cubic-bezier(.2,.85,.25,1);
+}
+.cal-tabs-indicator.pos-1 { transform: translateX(100%); }
+.cal-tabs .tab-btn {
+  position: relative; z-index: 1; flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 10px 2px; border: 0; background: none; cursor: pointer;
+  font: 700 calc(11.5px * var(--font-scale)) var(--font-family); color: var(--muted2); transition: color .28s ease;
+}
+.cal-tabs .tab-btn svg { width: 14px; height: 14px; flex-shrink: 0; opacity: .85; }
+.cal-tabs .tab-btn.active { color: var(--on-accent); }
+
+/* —— "Els meus partits": cadena vertical —— */
+/* La línia de la cadena ara queda per darrere de les pròpies targetes (es
+   veu només en el petit espai entre una targeta i la següent) — abans
+   reservava tota una columna (el cercle d'estat + separació) que no
+   aportava prou a canvi de l'espai de lectura que li robava al text. */
+.chain { position: relative; padding: 4px 2px; }
+.chain::before { content: ""; position: absolute; left: 9px; top: 6px; bottom: 6px; width: 3px; background: var(--border); border-radius: 2px; }
+
+.today-bar {
+  display: flex; align-items: center; gap: 8px; margin: 4px 2px 12px;
+  font: 700 calc(10.5px * var(--font-scale)) var(--font-family); letter-spacing: .6px; text-transform: uppercase; color: var(--accent);
+}
+.today-bar::before, .today-bar::after { content: ""; flex: 1; height: 1px; background: linear-gradient(to right, transparent, var(--accent) 50%, transparent); }
+
+.chain-node { position: relative; margin-bottom: 14px; }
+.chain-node:last-child { margin-bottom: 0; }
+
+.chain-card {
+  flex: 1; min-width: 0; position: relative; display: flex; align-items: stretch;
+  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--r-card);
+  overflow: hidden;
+}
+.chain-card.w { background: color-mix(in srgb, var(--win) 13%, var(--bg-elevated)); border-color: color-mix(in srgb, var(--win) 40%, var(--border)); }
+.chain-card.d { background: color-mix(in srgb, var(--warn) 13%, var(--bg-elevated)); border-color: color-mix(in srgb, var(--warn) 40%, var(--border)); }
+.chain-card.l, .chain-card.susp { background: color-mix(in srgb, var(--live) 13%, var(--bg-elevated)); border-color: color-mix(in srgb, var(--live) 40%, var(--border)); }
+.chain-card.post { background: color-mix(in srgb, var(--warn) 7%, var(--bg-elevated)); border: 1px dashed color-mix(in srgb, var(--warn) 55%, var(--border)); }
+.chain-card.fav.sch, .chain-card.fav.live { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.chain-card.out-of-order { box-shadow: 0 0 0 1.5px var(--warn) inset; }
+
+/* taló de bitllet: identifica Casa/Fora d'un cop d'ull, com el taló d'una
+   entrada de partit — verd (accent) si juguem a casa, blau fixe si fora.
+   El punt de color de dalt substitueix l'antic cercle d'estat (W/E/P) que
+   abans vivia fora de la targeta. */
+.cc-stub {
+  flex-shrink: 0; width: 25px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  border-right: 2px dashed var(--border-strong); background: var(--bg-input);
+}
+.cc-stub span:last-child {
+  writing-mode: vertical-rl; transform: rotate(180deg);
+  font: 800 calc(9px * var(--font-scale)) var(--font-family); letter-spacing: 1.4px; text-transform: uppercase; color: var(--muted2);
+}
+.cc-stub.home { background: color-mix(in srgb, var(--accent) 16%, var(--bg-input)); border-right-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong)); }
+.cc-stub.home span:last-child { color: var(--accent-hover); }
+.cc-stub.away { background: color-mix(in srgb, var(--away) 14%, var(--bg-input)); border-right-color: color-mix(in srgb, var(--away) 45%, var(--border-strong)); }
+.cc-stub.away span:last-child { color: var(--away); }
+
+.stub-dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--muted4); }
+.stub-dot.w { background: var(--win); }
+.stub-dot.d { background: var(--warn); }
+.stub-dot.l { background: var(--live); }
+.stub-dot.susp { background: var(--live); }
+.stub-dot.post { background: var(--bg-elevated); border: 1.5px dashed var(--warn); }
+.stub-dot.live { background: var(--live); animation: stubDotLive 1.6s ease-in-out infinite; }
+@keyframes stubDotLive { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--live) 55%, transparent); } 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--live) 0%, transparent); } }
+
+.cc-body { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 10px 11px 10px 10px; }
+
+.cc-crest { flex-shrink: 0; width: 46px; height: 46px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.cc-crest img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 5px 10px rgba(0,0,0,.35)); }
+
+.cc-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.cc-eyebrow { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; overflow: hidden; }
+.cc-eyebrow .jn { font: 800 calc(15.5px * var(--font-scale)) var(--font-family); color: var(--text); letter-spacing: -.2px; flex-shrink: 0; }
+.cc-eyebrow .jn.warn { color: var(--warn); display: inline-flex; align-items: center; gap: 3px; }
+.cc-eyebrow .jn .reorder-ic { width: 12px; height: 12px; flex-shrink: 0; }
+.cc-eyebrow .dt { font: 600 calc(11px * var(--font-scale)) var(--font-family); color: var(--muted3); text-transform: uppercase; letter-spacing: .3px; overflow: hidden; text-overflow: ellipsis; }
+/* Com el nom del rival ja no es trunca a mitges amb "…" — ara es deixa
+   créixer fins a 2 línies — es llegeix sencer encara que no hi càpiga en
+   una sola línia (abans era el principal motiu de queixa de llegibilitat). */
+.cc-name {
+  font: 700 calc(14.5px * var(--font-scale)) var(--font-family); color: var(--text); line-height: 1.25;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* medalló: marcador/hora, com abans. Casa no mostra cap icona (és el
+   nostre camp, no cal indicar-hi com arribar); fora sí, com una insígnia
+   petita que solapa la cantonada de l'anell (igual que la resta d'icones
+   d'insígnia de l'app), ara més petita que l'anterior versió. */
+.med { flex-shrink: 0; position: relative; width: 52px; height: 52px; }
+.med-ring {
+  width: 100%; height: 100%; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--win) 28%, var(--bg-elevated)) 0%, var(--bg-elevated) 72%);
+  border: 2px solid var(--win); box-shadow: 0 8px 18px -4px color-mix(in srgb, var(--win) 50%, transparent), inset 0 1px 1px rgba(255,255,255,.18);
+}
+.chain-card.d .med-ring { border-color: var(--warn); background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--warn) 28%, var(--bg-elevated)) 0%, var(--bg-elevated) 72%); box-shadow: 0 8px 18px -4px color-mix(in srgb, var(--warn) 50%, transparent), inset 0 1px 1px rgba(255,255,255,.18); }
+.chain-card.l .med-ring, .chain-card.susp .med-ring { border-color: var(--live); background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--live) 28%, var(--bg-elevated)) 0%, var(--bg-elevated) 72%); box-shadow: 0 8px 18px -4px color-mix(in srgb, var(--live) 50%, transparent), inset 0 1px 1px rgba(255,255,255,.18); }
+.chain-card.post .med-ring { border: 2px dashed var(--warn); background: var(--bg-input); box-shadow: inset 0 1px 1px rgba(255,255,255,.08); }
+.chain-card.sch .med-ring, .chain-card.live .med-ring { border-color: var(--border-strong); background: var(--bg-input); box-shadow: inset 0 1px 1px rgba(255,255,255,.08); }
+.med-ring .sc { font: 800 calc(13.5px * var(--font-scale)) var(--font-family); color: var(--text); font-variant-numeric: tabular-nums; transition: transform .15s ease; }
+.chain-card.sch .med-ring .sc { font-size: calc(10.5px * var(--font-scale)); color: var(--muted2); }
+.med.has-map .med-ring .sc { transform: translate(-2px, -2px); }
+/* Fora: el pin solapa la cantonada de l'anell, petit a propòsit — però
+   perquè no passi desapercebut (era la queixa: "costa veure'l"), la vora
+   es va il·luminant de forma intermitent en comptes de dependre només de
+   la mida per cridar l'atenció. */
+.med-map {
+  position: absolute; right: -6px; bottom: -6px; width: 25px; height: 25px; border-radius: 50%;
+  background: var(--bg-input); border: 2px solid var(--bg-elevated); color: var(--away);
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+  animation: medMapGlow 2.4s ease-in-out infinite;
+}
+.med-map:active { background: var(--away); color: #fff; }
+.med-map svg { width: 12.5px; height: 12.5px; }
+@keyframes medMapGlow {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--away) 60%, transparent); }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--away) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .med-map, .stub-dot.live { animation: none; }
+}
+
+/* —— "Resta d'equips": llista vertical agrupada per jornada i dia —— */
+.aj-group { border: 1px solid var(--accent); border-radius: calc(var(--r-input) + 6px); padding: 0 10px 12px; margin-bottom: 14px; }
+.aj-group:last-child { margin-bottom: 0; }
+.aj-group .aj-match:last-child { margin-bottom: 0; }
+.aj-group-head { display: flex; align-items: center; gap: 9px; padding: 16px 2px 10px; }
+.aj-group-head:first-child { padding-top: 12px; }
+.aj-group-head .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+.aj-group-head .lab { font: 800 calc(12.5px * var(--font-scale)) var(--font-family); color: var(--text2); letter-spacing: .3px; text-transform: uppercase; white-space: nowrap; }
+.aj-group-head .line { flex: 1; height: 1px; background: linear-gradient(to right, var(--border), transparent); }
+
+.aj-day-head { display: flex; align-items: center; gap: 6px; padding: 9px 3px 7px 4px; }
+.aj-day-head svg { width: 11px; height: 11px; color: var(--muted4); flex-shrink: 0; }
+.aj-day-head .lab { font: 700 calc(10px * var(--font-scale)) var(--font-family); color: var(--muted3); letter-spacing: .3px; text-transform: uppercase; }
+
+.aj-match { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--r-input); padding: 10px 11px; margin-bottom: 8px; display: flex; align-items: center; gap: 10px; }
+.aj-content { flex: 1; min-width: 0; }
+.aj-map {
+  flex-shrink: 0; width: 27px; height: 27px; border-radius: 50%; border: 1px solid var(--border);
+  background: var(--bg-input); color: var(--muted2); display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.aj-map:active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.aj-map svg { width: 13px; height: 13px; }
+
+.aj-content.played { display: flex; flex-direction: column; gap: 7px; }
+.aj-team { display: flex; align-items: center; gap: 9px; }
+.aj-team .sm-crest { width: 27px; height: 27px; flex-shrink: 0; cursor: pointer; }
+.aj-team .sm-crest img { width: 100%; height: 100%; object-fit: contain; }
+.aj-team .nm { flex: 1; min-width: 0; font: 600 calc(12px * var(--font-scale)) var(--font-family); color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aj-team .sc { font: 800 calc(13px * var(--font-scale)) var(--font-family); color: var(--text); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.aj-team.fav .nm { color: var(--text); font-weight: 700; }
+.aj-team.fav .sc { color: var(--accent); }
+
+.aj-content.sch { display: flex; align-items: center; gap: 8px; }
+.aj-vs-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; }
+.aj-vs-row .sm-crest { width: 27px; height: 27px; flex-shrink: 0; cursor: pointer; }
+.aj-vs-row .sm-crest img { width: 100%; height: 100%; object-fit: contain; }
+.aj-vs-row .nm { min-width: 0; max-width: 92px; font: 600 calc(11.5px * var(--font-scale)) var(--font-family); color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aj-vs-row .nm.fav { color: var(--text); font-weight: 700; }
+.aj-vs-row .sep { flex-shrink: 0; font: 700 calc(9px * var(--font-scale)) var(--font-family); color: var(--muted4); text-transform: uppercase; letter-spacing: .3px; }
+.aj-time { flex-shrink: 0; font: 700 calc(11.5px * var(--font-scale)) var(--font-family); color: var(--muted2); font-variant-numeric: tabular-nums; }

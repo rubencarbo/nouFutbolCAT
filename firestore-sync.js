@@ -770,6 +770,30 @@
     });
   }
 
+  /** Comprueba si el panel de admin ha marcado a este usuario para recibir
+   *  la invitación amistosa a registrarse (users/{uid}.adminInvitePending,
+   *  ver botón "Convidar a registrar-se" en el detalle de usuario de
+   *  admin.html) y, si es así, la borra en el mismo viaje para que no
+   *  vuelva a aparecer en la próxima visita — un aviso de una sola vez,
+   *  igual que el push automático por visitas (ver
+   *  checkAdminInviteThenMaybePrompt en app.js). Resuelve a true/false,
+   *  nunca rechaza: si falla (sin conexión, reglas, etc.) se trata como
+   *  "no hay invitación" y la app sigue con su lógica normal. */
+  function pullAdminInvite() {
+    if (!FIRESTORE_ENABLED) return Promise.resolve(false);
+    return initFirestoreSync().then(function () {
+      return import("https://www.gstatic.com/firebasejs/" + FIREBASE_SDK_VERSION + "/firebase-firestore.js");
+    }).then(function (dbMod) {
+      var ref = dbMod.doc(_db, "users", _uid);
+      return dbMod.getDoc(ref).then(function (snap) {
+        if (!snap.exists() || !snap.data().adminInvitePending) return false;
+        return withPermissionRetry(function () {
+          return dbMod.setDoc(ref, { adminInvitePending: false }, { merge: true });
+        }).then(function () { return true; });
+      });
+    }).catch(function () { return false; });
+  }
+
   window.NouFutbolCATSync = {
     ENABLED: FIRESTORE_ENABLED,
     resolveUserId: resolveUserId,
@@ -777,6 +801,7 @@
     initFirestoreSync: initFirestoreSync,
     pushUserData: pushUserData,
     pullUserData: pullUserData,
+    pullAdminInvite: pullAdminInvite,
     fetchAppDefaults: fetchAppDefaults,
     fetchMilestonesConfig: fetchMilestonesConfig,
     fetchThemeOverrides: fetchThemeOverrides,
