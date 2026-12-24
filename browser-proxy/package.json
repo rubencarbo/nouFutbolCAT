@@ -1,0 +1,14 @@
+{
+  "name": "fcf-browser-proxy",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Proxy para la API de fcf.cat usando un Chromium real (Playwright) en vez de cabeceras simuladas.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "4.21.2",
+    "playwright": "1.49.1"
+  }
+}
