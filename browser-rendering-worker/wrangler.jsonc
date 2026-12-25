@@ -1,0 +1,14 @@
+{
+  "name": "fcf-browser-rendering-proxy",
+  "main": "src/index.js",
+  "compatibility_date": "2024-09-25",
+  "compatibility_flags": ["nodejs_compat"],
+  "browser": {
+    "binding": "MYBROWSER"
+  },
+  "vars": {
+    // No es seguridad real (viaja visible en el app.js público) — solo una
+    // valla contra bots/crawlers genéricos que escaneen URLs al azar.
+    "PROXY_SECRET": "E_K64R5_GMXb80TgZYFnazwdeUiRrnCa"
+  }
+}
