@@ -80,7 +80,8 @@ async function fetchViaRealBrowser(env, target, diag) {
         status: result.status,
         bytes: (result.body || "").length,
         contentType: result.contentType,
-        error: result.error || null
+        error: result.error || null,
+        bodySnippet: (result.body || "").slice(0, 600)
       });
     }
     return result;
